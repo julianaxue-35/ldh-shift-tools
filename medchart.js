@@ -136,6 +136,7 @@
   function detectFreq(text) {
     var low = text.toLowerCase();
     if (/\beod\b|\be\.o\.d\.?\b|every\s+(other|second|2nd|alternate)\s+day|\balternate\s+days?\b|\bq\s?48\s?h|every\s+48\s+hours?|every\s+2\s+days?|\bon\s+alternate\b/.test(low)) return 'EOD';
+    if (/\btid\b|\bt\.i\.d\.?\b|\btds\b|\bthrice[\s-]+(a\s+)?(day|daily)|\bthree\s+times\s+(a\s+|per\s+|each\s+|every\s+)?(day|daily)|\b3\s*(x|times)\s*\/?\s*(a\s+|per\s+)?(day|daily)|\bq\s?8\s?h|every\s+(8|eight)\s+hours?/.test(low)) return 'TID';
     if (/\bbid\b|\bb\.i\.d\.?\b|twice[\s-]+(a\s+)?(day|daily)|two\s+times\s+(a\s+)?(day|daily)|\b2\s*x\s*\/?\s*(a\s+)?(day|daily)|\bq\s?12\s?h|every\s+12\s+hours?|morning\s+and\s+(night|evening)|am\s+and\s+pm/.test(low)) return 'BID';
     if (/\bsid\b|\bs\.i\.d\.?\b|\bonce[\s-]+(a\s+|per\s+|every\s+)?(day|daily)\b|\bonce\s+daily|\boid\b|\bqd\b|\bq\s?24\s?h|every\s+24\s+hours?|every\s+day\b|\b1\s*x\s*\/?\s*(a\s+)?(day|daily)|\bdaily\b/.test(low)) return 'SID';
     return null;
@@ -258,7 +259,7 @@
     return ROUTE_WORDS[route] || String(route).toLowerCase();
   }
   function freqWords(freq) {
-    return freq === 'BID' ? 'twice daily' : (freq === 'SID' ? 'once daily' : (freq === 'EOD' ? 'every other day' : (freq || '')));
+    return freq === 'TID' ? 'three times daily' : freq === 'BID' ? 'twice daily' : (freq === 'SID' ? 'once daily' : (freq === 'EOD' ? 'every other day' : (freq || '')));
   }
   function needsFood(med) {
     return med.drugKey === 'meloxicam' || /must be given with food/i.test(med.drugWarning || '') ||
@@ -380,16 +381,16 @@
       var freq = detectFreq(line);
       // Meloxicam is ALWAYS once daily at LDH: whatever the line says, it is charted once daily
       var meloxWarn = '';
-      if (drug && drug.key === 'meloxicam' && species !== 'rabbit') { if (freq === 'BID') meloxWarn = 'Meloxicam is once daily only: set to once daily'; freq = 'SID'; }
+      if (drug && drug.key === 'meloxicam' && species !== 'rabbit') { if (freq === 'BID' || freq === 'TID') meloxWarn = 'Meloxicam is once daily only: set to once daily'; freq = 'SID'; }
       // Fluoxetine is ALWAYS once daily too (no rabbit exception)
-      if (drug && drug.key === 'fluoxetine') { if (freq === 'BID') meloxWarn = 'Fluoxetine is once daily only: set to once daily'; freq = 'SID'; }
+      if (drug && drug.key === 'fluoxetine') { if (freq === 'BID' || freq === 'TID') meloxWarn = 'Fluoxetine is once daily only: set to once daily'; freq = 'SID'; }
       var route = detectRoute(line, drug);
       var days = detectDays(line);
       var formSuffix = drug ? detectFormSuffix(line, drug.key) : '';
       var warnings = [];
       if (!drug) warnings.push('Drug not recognised — pick manually');
       if (fuzzy) warnings.push('Read "' + fuzzy.word + '" as ' + drug.label + ' — check the spelling');
-      if (!freq) warnings.push('Frequency unclear — confirm SID/BID');
+      if (!freq) warnings.push('Frequency unclear — confirm SID/BID/TID');
       if (meloxWarn) warnings.push(meloxWarn);
       if (!route) warnings.push('Route unclear — confirm');
       if (!days) warnings.push('Duration unclear — confirm number of days');
@@ -437,25 +438,27 @@
   // `shift` = number of leading blank days before this med's Day 1 (a med
   // starting tomorrow on a chart whose date column begins today has shift 1).
   function computeGrid(med, shift) {
-    var am = [], pm = [];
+    var am = [], mid = [], pm = [];
     var D = parseInt(med.days, 10) || 0;
     shift = shift || 0;
     for (var day = 1; day <= 14; day++) {
-      var a = '', p = '';
+      var a = '', md = '', p = '';
       var k = day - shift; // this med's own day number
       if (k >= 1 && k <= D) {
-        if (med.freq === 'BID') { a = '◯'; p = '◯'; }
+        if (med.freq === 'TID') { a = '◯'; md = '◯'; p = '◯'; }
+        else if (med.freq === 'BID') { a = '◯'; p = '◯'; }
         else if (med.freq === 'EOD') { if (k % 2 === 1) { if (med.startSlot === 'PM') p = '◯'; else a = '◯'; } }   // every other day: days 1, 3, 5...
         else if (med.startSlot === 'PM') { p = '◯'; }
         else { a = '◯'; }
       } else if (k === D + 1) {
-        if (med.freq === 'BID') { a = 'R/C'; p = 'R/C'; }
+        if (med.freq === 'TID') { a = 'R/C'; md = 'R/C'; p = 'R/C'; }
+        else if (med.freq === 'BID') { a = 'R/C'; p = 'R/C'; }
         else if (med.startSlot === 'PM') { p = 'R/C'; }
         else { a = 'R/C'; }
       }
-      am.push(a); pm.push(p);
+      am.push(a); mid.push(md); pm.push(p);
     }
-    return { am: am, pm: pm };
+    return { am: am, mid: mid, pm: pm };
   }
 
   // ---------- per-medication start day ----------
@@ -516,6 +519,45 @@
     { med: 'O9', days: 'P10', warn: 'O11', dose: 'O12', freq: 'O13', route: 'O14', grid: 'P' }
   ];
   var MAX_MEDS_PER_SHEET = BOXES.length;
+
+  /* Three times daily (2026-11-30): a sheet with a TID drug gets a midday row under each AM row. Applied AFTER the normal
+     two-row sheet is filled: rows move down, the date / AM-PM / sign columns span three rows, and the grid's formulas go
+     (every value is already written). Sheets without TID are never touched. */
+  function sheetHasTid(chart) { return ((chart && chart.meds) || []).slice(0, MAX_MEDS_PER_SHEET).some(function (m) { return m.freq === 'TID'; }); }
+  var GRID_FIRST = GRID_ROWS[0], GRID_LAST = GRID_ROWS[GRID_ROWS.length - 1] + 1;
+  function tidRow(n) {   // where a row of the two-row sheet ends up
+    if (n < GRID_FIRST) return n;
+    if (n > GRID_LAST) return n + GRID_ROWS.length;
+    var day = Math.floor((n - GRID_FIRST) / 2);
+    return GRID_FIRST + day * 3 + ((n - GRID_FIRST) % 2 ? 2 : 0);
+  }
+  function addMiddayRows(xml) {
+    var moveRefs = function (s) { return s.replace(/([A-Z]+)(\d+)/g, function (_, col, n) { return col + tidRow(+n); }); };
+    var renumber = function (row, n) { return row.replace(/<row r="\d+"/, '<row r="' + n + '"').replace(/<c r="([A-Z]+)\d+"/g, '<c r="$1' + n + '"'); };
+    xml = xml.replace(/<row r="(\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g, function (row, num) {
+      var n = +num;
+      if (n < GRID_FIRST) return row;
+      if (n > GRID_LAST) return renumber(row, tidRow(n));
+      // drop the grid formulas, keeping each cell's style
+      row = row.replace(/<c ([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g, function (c, attrs, inner) { return inner && inner.indexOf('<f>') > -1 ? '<c ' + attrs + '/>' : c; })
+        .replace(/ ht="[^"]*"/, ' ht="15"');
+      var out = renumber(row, tidRow(n));
+      if ((n - GRID_FIRST) % 2 === 0) return out.replace(/AM(\n|&#10;)PM/, 'AM$1MID$1PM');
+      // the PM row: put an empty midday row, bordered like an inner row, above it
+      var midNo = tidRow(n) - 1;
+      var mid = out.replace(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>[\s\S]*?<\/c>)/g, function (_, col, attrs) {
+        var s = /s="(\d+)"/.exec(attrs), style = s ? +s[1] : null;
+        if (n === GRID_LAST) style = ({ 37: 34, 56: 55, 39: 5, 40: 15 })[style] || style;   // not the grid's bottom edge
+        return '<c r="' + col + midNo + '"' + (style === null ? '' : ' s="' + style + '"') + '/>';
+      }).replace(/<row r="\d+"/, '<row r="' + midNo + '"');
+      return mid + out;
+    });
+    xml = xml.replace(/<mergeCell ref="([A-Z]+\d+:[A-Z]+\d+)"\s*\/>/g, function (_, ref) { return '<mergeCell ref="' + moveRefs(ref) + '"/>'; });
+    xml = xml.replace(/sqref="([^"]+)"/g, function (_, ref) { return 'sqref="' + moveRefs(ref) + '"'; });
+    // a highlight rule's formula must point at its own (moved) cell
+    xml = xml.replace(/(<conditionalFormatting sqref="([A-Z]+\d+)">[\s\S]*?<formula>)[A-Z]+\d+/g, function (_, head, cell) { return head + cell; });
+    return xml.replace(/(<dimension ref="A1:[A-Z]+)(\d+)"/, function (_, head, n) { return head + tidRow(+n) + '"'; });
+  }
   var HEADER_CELLS = { patientId: 'A2', location: 'I3', vetInCharge: 'N3', vetPlan: 'A5' };
 
   function escapeXmlText(s) {
@@ -611,10 +653,16 @@
         // slot gets a dash so it isn't mistaken for a missed tick. A drug given only in the PM stays in the PM
         // (some can only be given q24h, so it must not move to the AM).
         var dow = new Date(Date.UTC(1899, 11, 30) + (startSerial + dayOffset + d) * 86400000).getUTCDay();
-        if ((dow === 0 || dow === 6) && am && pm) pm = '\u2014';
+        if ((dow === 0 || dow === 6) && am && pm && m.freq !== 'TID') pm = '\u2014';   // TID is given in full at weekends
         xml = setCellXml(xml, box.grid + amRow, am);
         xml = setCellXml(xml, box.grid + pmRow, pm);
       }
+    });
+    if (!sheetHasTid(chart)) return xml;
+    xml = addMiddayRows(xml);
+    meds.forEach(function (m, i) {
+      var grid = computeGrid(m, gridShift(m, exported));
+      grid.mid.forEach(function (v, d) { if (v) xml = setCellXml(xml, BOXES[i].grid + (GRID_FIRST + d * 3 + 1), v); });
     });
     return xml;
   }
@@ -901,14 +949,14 @@
     const sheetMeta = charts.map((c, i)=>{
       const num = i + 1;
       sheetFiles[`xl/worksheets/sheet${num}.xml`] = patchSheetXml(templateSheetXml, c);
-      return { num, name: safeSheetName(c.animalId, usedNames) };
+      return { num, name: safeSheetName(c.animalId, usedNames), lastRow: sheetHasTid(c) ? tidRow(GRID_LAST) : GRID_LAST };
     });
 
     const sheetsXml = sheetMeta.map(s=>
       `<sheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" name="${xmlEsc(s.name)}" sheetId="${s.num}" state="visible" r:id="rId${s.num}"/>`
     ).join('');
     const definedNamesXml = sheetMeta.map(s=>
-      `<definedName name="_xlnm.Print_Area" localSheetId="${s.num-1}">'${s.name.replace(/'/g,"''")}'!$A$1:$U$43</definedName>`
+      `<definedName name="_xlnm.Print_Area" localSheetId="${s.num-1}">'${s.name.replace(/'/g,"''")}'!$A$1:$U$${s.lastRow}</definedName>`
     ).join('');
     const workbookXml = `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><workbookPr/><workbookProtection/><bookViews><workbookView visibility="visible" minimized="0" showHorizontalScroll="1" showVerticalScroll="1" showSheetTabs="1" tabRatio="600" firstSheet="0" activeTab="0" autoFilterDateGrouping="1"/></bookViews><sheets>${sheetsXml}</sheets><definedNames>${definedNamesXml}</definedNames><calcPr calcId="124519" fullCalcOnLoad="1"/></workbook>`;
 
@@ -1099,7 +1147,7 @@
       if (chart.species === 'rabbit' && !isFluoxetine(m)) return;
       if (!(isMeloxicam(m) || isFluoxetine(m)) || m.freq === 'SID') return;
       m.freq = 'SID';
-      if (m.labelEdited && m.labelText) m.labelText = m.labelText.replace(/twice\s+daily|\bBID\b/gi, 'once daily');
+      if (m.labelEdited && m.labelText) m.labelText = m.labelText.replace(/(?:twice|three\s+times)\s+daily|\b[BT]ID\b/gi, 'once daily');
       else m.labelText = buildLabelSentence(m, chart.createdAt, chart.startOption);
     });
   }

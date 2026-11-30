@@ -34,7 +34,7 @@ const t = require('./check')('frequency-words');
   await page.reload(); await page.waitForSelector('[data-chartid="c1"]');
   await page.click('[data-edit="c1"]');
   const vals = await page.$$eval('input[name^="ec_freq_"]', rs => rs.map(r => r.value));
-  t.ok(vals.join() === 'SID,BID,EOD', 'the Edit form offers SID, BID and EOD: ' + vals.join());
+  t.ok(vals.join() === 'SID,BID,TID,EOD', 'the Edit form offers SID, BID, TID and EOD: ' + vals.join());
   await page.check('input[name="ec_freq_0"][value="EOD"]');
   await page.click('#ec_saveBtn');
   await page.waitForTimeout(300);
