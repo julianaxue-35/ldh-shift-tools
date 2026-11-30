@@ -440,7 +440,11 @@ body.ldh-locked > *:not(#ldh-gate){display:none}
         <p>The initials of the vet who saw the animal. Each animal keeps the vet initials it was started under, so if you take over the next day and press Send on notes that were not sent overnight, they go with the <b>first vet&rsquo;s</b> initials, not yours. Animals you add today carry yours.</p>
       </div>
     </details>
-    <details>
+    <details class="faq-item">
+      <summary>Emergency and Urgent at the top of my list</summary>
+      <div class="a"><p>When you press <b>Pick up</b> on the dashboard, the case keeps its urgency. Open <b>Emergency</b> cases sit at the top of the list, then <b>Urgent</b>, each in room order. Routine cases and revisits stay grouped by room. Once registered, an animal moves to Completed as usual.</p></div>
+    </details>
+    <details class="faq-item">
       <summary>Several littermates with the same problem: Duplicate for littermates</summary>
       <div class="a">
         <p>Open the animal and press <b>Duplicate for littermates&hellip;</b> (under Weight). Say how many, and the whole entry (history, examination, assessment, treatment and plan) is copied to that many new animals on the Shift List. Each copy starts with a <b>blank Animal ID and weight</b>: open each one and fill them in. Typing the weight redoes the mg/kg on the medications.</p>
@@ -721,7 +725,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-11-28.1';
+const APP_VERSION = '2026-11-30.1';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -1521,6 +1525,10 @@ function flagSignsText(r){
   const c = r.condition == null ? '' : String(r.condition).trim();
   return c ? one(c) : '';   // a pre-joined string ("GI signs, Urinary signs") or an unknown key prints as it came
 }
+/* Urgency carried over from the dashboard's Pick up (2026-11-30). No tier = routine. A later pick-up can raise it, never lower it. */
+const TIER_RANK = {red_flag:2, urgent:1};
+const TIER_SECTIONS = {red_flag:'\u{1F534} Emergency', urgent:'\u{1F7E0} Urgent'};
+function raiseTier(a, tier){ if((TIER_RANK[tier]||0) > (TIER_RANK[a.tier]||0)) a.tier = tier; }
 function addOrMergeFromFlag(r){
   const label = flagHistoryLabel(r);
   let existing = findExistingAnimal(r.animalId);
@@ -1532,7 +1540,7 @@ function addOrMergeFromFlag(r){
     const done = existing;
     if(state.animals.some(x=>idsOverlap(x.animalId, r.animalId) && x.history && x.history.includes(label.trim()))) return;   // this flag is already on the list
     const a2 = makeAnimal({animalId:r.animalId, location:done.location||r.location, weight:done.weight||'', noteText:'', otherReminders:[]});
-    a2.history = label; a2.flagged = true; a2.secondVisit = true;
+    a2.history = label; a2.flagged = true; a2.secondVisit = true; raiseTier(a2, r.tier);
     a2.species = done.species || r.species || speciesFromLocation(a2.location); a2.sex = done.sex || a2.sex;
     state.animals.push(a2);
     return;
@@ -1541,6 +1549,7 @@ function addOrMergeFromFlag(r){
     const a = makeAnimal({animalId:r.animalId, location:r.location, weight:'', noteText:'', otherReminders:[]});
     a.history = label;
     a.flagged = true;
+    raiseTier(a, r.tier);
     a.species = r.species || speciesFromLocation(r.location);
     state.animals.push(a);
     return;
@@ -1554,6 +1563,7 @@ function addOrMergeFromFlag(r){
     existing.history = existing.history ? (existing.history + '\n\n' + label) : label;
   }
   existing.flagged = true;
+  raiseTier(existing, r.tier);
 }
 
 /* Groups report rows by Animal ID. Each animal can appear on several rows
@@ -1921,11 +1931,13 @@ function groupedListHtml(animals){
   const rooms = [];
   const byRoom = new Map();
   animals.forEach(a=>{
-    const room = String(a.animalId||'').trim() ? parseLocation(a.location).room : NEW_KEY;
+    const urgent = (!a.registered && !a.doneElsewhere) && TIER_SECTIONS[a.tier];   // open Emergency / Urgent cases sit above the rooms
+    const room = urgent || (String(a.animalId||'').trim() ? parseLocation(a.location).room : NEW_KEY);
     if(!byRoom.has(room)){ byRoom.set(room, []); rooms.push(room); }
     byRoom.get(room).push(a);
   });
   if(byRoom.has(NEW_KEY)){ rooms.splice(rooms.indexOf(NEW_KEY), 1); rooms.unshift(NEW_KEY); byRoom.get(NEW_KEY).sort((x,y)=> state.animals.indexOf(y) - state.animals.indexOf(x)); }
+  [TIER_SECTIONS.urgent, TIER_SECTIONS.red_flag].forEach(k=>{ if(byRoom.has(k)){ rooms.splice(rooms.indexOf(k), 1); rooms.unshift(k); } });
   return rooms.map(room=>{
     const cards = byRoom.get(room).map(a=>`
     <div class="animal-card">
@@ -2218,6 +2230,7 @@ renderShiftList();
       redFlags: it.redFlags,
       condition: it.condition,
       conditions: it.conditions,
+      tier: it.tier,
     });
   });
   saveShift();
@@ -2922,7 +2935,7 @@ function bindExamForm(a){
       clone.animalId = '';   // filled in per copy: never duplicate IDs
       clone.weight = '';     // each littermate is weighed; the mg/kg on the medications is redone when the weight goes in
       clone.registered = false; clone.noteEdited = null;
-      clone.flagged = false; clone.secondVisit = false; clone.doneElsewhere = false; clone.dashSynced = false;
+      delete clone.tier; clone.flagged = false; clone.secondVisit = false; clone.doneElsewhere = false; clone.dashSynced = false;
       delete clone.dashTitle; delete clone.dashLoc; delete clone.dashConfirmed; delete clone.closeAt;   // a copy never carries the original's dashboard record
       clone.addedDay = todayStr();
       clone.aaSentAt = null; clone.aaSig = null; clone.aaSentId = null; clone.aaErr = ''; clone.aaEnteredAt = '';   // a copy has not been sent
