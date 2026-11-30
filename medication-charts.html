@@ -248,6 +248,7 @@ function editCardHtml(c){
         <div><label style="font-size:11px">Frequency</label><br>
           <label style="font-size:12px;margin-right:8px"><input type="radio" name="ec_freq_${i}" data-mfield="freq" data-mi="${i}" value="SID" ${m.freq==='SID'?'checked':''}> SID</label>
           <label style="font-size:12px"><input type="radio" name="ec_freq_${i}" data-mfield="freq" data-mi="${i}" value="BID" ${m.freq==='BID'?'checked':''}> BID</label>
+          <label style="font-size:12px;margin-left:8px"><input type="radio" name="ec_freq_${i}" data-mfield="freq" data-mi="${i}" value="TID" ${m.freq==='TID'?'checked':''}> TID</label>
           <label style="font-size:12px;margin-left:8px"><input type="radio" name="ec_freq_${i}" data-mfield="freq" data-mi="${i}" value="EOD" ${m.freq==='EOD'?'checked':''}> EOD (every other day)</label></div>
         <div><label style="font-size:11px">Days</label><br>
           <input type="number" class="plain" data-mfield="days" data-mi="${i}" value="${esc(m.days)}" min="1" max="14" style="width:70px">
@@ -362,6 +363,7 @@ function renderNewChartForm(){
           <div><label style="font-size:11px">Frequency</label><br>
             <label style="font-size:12px;margin-right:8px"><input type="radio" name="nc_freq_${i}" data-mfield="freq" data-mi="${i}" value="SID" ${m.freq==='SID'?'checked':''}> SID</label>
             <label style="font-size:12px"><input type="radio" name="nc_freq_${i}" data-mfield="freq" data-mi="${i}" value="BID" ${m.freq==='BID'?'checked':''}> BID</label>
+          <label style="font-size:12px;margin-left:8px"><input type="radio" name="nc_freq_${i}" data-mfield="freq" data-mi="${i}" value="TID" ${m.freq==='TID'?'checked':''}> TID</label>
           <label style="font-size:12px;margin-left:8px"><input type="radio" name="nc_freq_${i}" data-mfield="freq" data-mi="${i}" value="EOD" ${m.freq==='EOD'?'checked':''}> EOD (every other day)</label></div>
           <div><label style="font-size:11px">Days</label><br>
             <input type="number" class="plain" data-mfield="days" data-mi="${i}" value="${esc(m.days)}" min="1" max="14" style="width:70px">
