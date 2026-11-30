@@ -33,6 +33,7 @@
     // closeAt = when Register was pressed and the dashboard has not yet closed the animal's request for it (2026-11-28)
     var closeAt = a.registered ? a.closeAt : 0;
     if (closeAt) body.registered_ago_ms = Math.max(0, Date.now() - closeAt);
+    if (closeAt && a.closeBy) body.by = a.closeBy;   // a medication case is recorded as finished by this vet
     return post(body).then(function (ok) { if (ok) { remember(a); if (a.closeAt === closeAt) delete a.closeAt; } return ok; });
   }
   // Remove the case the dashboard holds for this animal: under the key last sent if known, else the current one.
