@@ -371,6 +371,10 @@ body.ldh-locked > *:not(#ldh-gate){display:none}
     </details>
 
     <details class="faq-item">
+      <summary>Queens, neos, and kitten intake over 750 g</summary>
+      <div class="a"><p>With <b>Share this shift with Admission AA</b> on, registering a queen sends her note and a separate note for each neo that has a shelter number. From 750 g a kitten has the full physical exam by default; tick <b>Use kitten intake (no time for full PE)</b> to do the short intake instead, which adds the substatus <b>Physical exam at surgery</b>.</p></div>
+    </details>
+    <details class="faq-item">
       <summary>Send my notes to the Admission AA (&ldquo;Share this shift with Admission AA&rdquo;)</summary>
       <div class="a">
         <p>The AA enters your notes in ShelterMate. This switch sends each note across to the Admission AA page on the dashboard as a task, so you do not have to email files.</p>
@@ -501,7 +505,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-11-30.2';
+const APP_VERSION = '2026-11-30.4';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -578,7 +582,8 @@ const gramsIn = v => (String(v||'').match(/\d+(\.\d+)?/g)||[]).map(Number).filte
 const chipWeights = a => gramsIn(a.weight);
 /* From 750 g a kitten has the full physical exam today, so the plan is to desex at due out; smaller ones get it under GA at surgery. */
 const FULL_PE_GRAMS = 750;
-const needsFullPe = a => a.checklist==='kitten' && gramsIn(a.weight)[0] >= FULL_PE_GRAMS;
+/* 2026-11-30: she may choose the kitten intake anyway when there is no time for a full PE (the exam then happens at surgery). */
+const needsFullPe = a => a.checklist==='kitten' && gramsIn(a.weight)[0] >= FULL_PE_GRAMS && !(a.kc && a.kc.shortIntake);
 /* The short intake form is for the queen list and for kittens under 750 g. From 750 g a kitten gets the normal cat PE. */
 const usesIntakeForm = a => a.species==='cat' && !!a.checklist && !needsFullPe(a);
 const checklistSteps = () => ['Awaiting sort'].concat(NEXT_STEP_OPTIONS, ['Awaiting foster for stray period', 'Awaiting euthanasia']);
@@ -625,7 +630,7 @@ const ageGroup = a => { const w = ageInWeeks(a.kc.age); return w===null ? '' : (
 /* "Physical exam at surgery" substatus: kittens under 750 g get their full exam at surgery. Ticked by itself for them (not when the
    plan is euthanasia); she can tick or untick it. */
 const PE_AT_SX = 'Physical exam at surgery';
-const peAtSxAuto = a => a.checklist==='kitten' && a.kc.plan!=='Medical euthanasia' && a.nextStep!=='Awaiting euthanasia' && gramsIn(a.weight)[0] < FULL_PE_GRAMS;
+const peAtSxAuto = a => a.checklist==='kitten' && a.kc.plan!=='Medical euthanasia' && a.nextStep!=='Awaiting euthanasia' && (gramsIn(a.weight)[0] < FULL_PE_GRAMS || !!a.kc.shortIntake);
 const peAtSxOn = a => a.kc.peAtSx != null ? a.kc.peAtSx : !!peAtSxAuto(a);
 /* fills the next step by itself until she picks one from the list herself */
 function syncKittenStep(a){
@@ -667,7 +672,10 @@ function ongoingTemplate(a){
   }
   if(a.kc.plan==='Medical euthanasia' || a.nextStep==='Awaiting euthanasia') return '';
   const g = chipWeights(a), lines = ['Worming every 2 weeks.', 'Flea treatment and vaccination every 4 weeks.'];
-  if(g.length) lines.push(g[0]>=FULL_PE_GRAMS ? 'Desex at due out.' : 'Full physical exam under GA at surgery.');
+  if(g.length && g[0]>=FULL_PE_GRAMS && a.kc.shortIntake){
+    // no full PE today: it happens at surgery. Only a kitten over 16 weeks (stays onsite) is desexed at due out.
+    lines.push('Full physical exam under GA at surgery.'); if(ageGroup(a)==='over16') lines.push('Desex at due out.');
+  } else if(g.length) lines.push(g[0]>=FULL_PE_GRAMS ? 'Desex at due out.' : 'Full physical exam under GA at surgery.');
   if(g.length && g[0]<600) lines.push('Microchip at 600 g.');
   return lines.join('\n');
 }
@@ -704,6 +712,26 @@ async function aaSendAnimal(a){
     else { a.aaErr = AAShare.lastError(); }
   } finally { aaSending.delete(a.id); renderAaShare(); }
 }
+/* 2026-11-30: a queen's Register also sends each neo's own note, under the neo's shelter number (numbers in a row then show as one
+   litter card). Tracked per neo, so a resend never brings back a card that has not changed. */
+const neoSig = text => AAShare.sig(AAShare.normalize(String(text).split('\n').filter(l=>!/^Initials:/.test(l)).join('\n'), []));
+const neoPending = a => !a.registered ? [] : neoNotesFor(a).map((n,i)=>({n,i})).filter(x=>x.n.id && ((a.kc.neoAa||{})[x.n.id]||{}).aaSig !== neoSig(x.n.text));
+const neoPendingCount = () => state.animals.reduce((sum,a)=>sum + neoPending(a).length, 0);
+async function aaSendNeos(a){
+  const key = 'neo:'+a.id;
+  if(aaSending.has(key) || !neoPending(a).length) return;
+  aaSending.add(key);
+  renderAaShare();
+  try{
+    for(const {n,i} of neoPending(a)){
+      let docxB64 = '';
+      try{ const f = await buildWordFile({only:[a], neo:i}); if(f) docxB64 = await aaFileToB64(f); }catch(e){ docxB64 = ''; }
+      const body = AAShare.buildBody({kind:'processing_note', animal:{animalId:n.id, location:a.location}, noteText:n.text, docxB64, sentBy:vetOf(a), priority:aaPriorityOf(a)});
+      if(body && await AAShare.send(body)){ (a.kc.neoAa = a.kc.neoAa || {})[n.id] = { aaSentAt:new Date().toISOString(), aaSig:neoSig(n.text), aaSentId:n.id, aaEnteredAt:'' }; a.aaNeoErr = ''; saveShift(); }
+      else a.aaNeoErr = AAShare.lastError();
+    }
+  } finally { aaSending.delete(key); renderAaShare(); }
+}
 // Priority (e.g. awaiting foster): the Admission AA does these first. Ticked for her automatically when the animal's next step is
 // "Awaiting foster"; she can tick or untick it herself, and her choice then stands.
 const awaitingFoster = a => allNextSteps(a).some(s=>/awaiting foster/i.test(s)) || (a.checklist==='kitten' && usesIntakeForm(a) && kittenPathway(a).substatus===STRAY_SUBSTATUS && a.nextStep==='Awaiting sort');
@@ -721,7 +749,7 @@ document.addEventListener('change', (e)=>{
   saveShift(); renderAaShare();
   if(state.openId === a.id) openExam(a.id);
 });
-function aaAfterRegister(a){ if(AAShare.isOn(AA_TOOL) && a && a.registered) aaSendAnimal(a); }
+function aaAfterRegister(a){ if(AAShare.isOn(AA_TOOL) && a && a.registered){ aaSendAnimal(a); aaSendNeos(a); } }
 function aaSendPending(){
   let todo = AAShare.needsSend(state.animals, aaSigText);
   // Switching Share on or pressing Resend all must not push yesterday's leftovers across with today's notes.
@@ -731,7 +759,9 @@ function aaSendPending(){
     const sendOld = confirm(`${old.length} note${old.length>1?'s are':' is'} from an earlier day (${ids}) and ${old.length>1?'have':'has'} not been sent to the Admission AA.\n\nOK = send ${old.length>1?'them':'it'} too\nCancel = send today's only (${old.length>1?'they stay':'it stays'} NOT SENT; Resend one by one if needed)`);
     if(!sendOld) todo = todo.filter(a=>!old.includes(a));
   }
-  todo.forEach(aaSendAnimal); MedChart.aaChartsToSend(AA_TOOL).forEach(MedChart.aaSendChart); }
+  todo.forEach(aaSendAnimal);
+  state.animals.filter(a=>neoPending(a).length && (!a.addedDay || a.addedDay === todayStr() || todo.includes(a))).forEach(aaSendNeos);
+  MedChart.aaChartsToSend(AA_TOOL).forEach(MedChart.aaSendChart); }
 // Undoing a registration or deleting an animal cannot unsend its card, so say so.
 function aaWarnRetract(a){
   if(a && a.aaSentAt) alert(`Notes for ${a.animalId || 'this animal'} were already sent to the Admission AA. That card stays on their page: tell them to ignore or remove it.`);
@@ -752,7 +782,7 @@ function renderAaShare(){
   if(!on){ bar.classList.add('hidden'); list.innerHTML = ''; sum.textContent = ''; row.classList.add('hidden'); return; }
   const s = AAShare.summary(state.animals, aaSigText);
   const cs = MedChart.aaChartSummary(AA_TOOL);
-  s.sent += cs.sent; s.unsent += cs.unsent;
+  s.sent += cs.sent; s.unsent += cs.unsent + neoPendingCount();
   sum.textContent = `${s.sent} sent` + (s.unsent ? ` · ${s.unsent} not sent` : '') + (aaCountsLine() ? ` · ${aaCountsLine()} entered in ShelterMate` : '');
   list.innerHTML = state.animals.filter(a=>a.registered).map(a=>({a, st:AAShare.status(a, aaSigText(a))})).filter(x=>x.st !== 'sent').map(({a, st})=>{
     const label = st === 'noid' ? "no ID, can't send" : st === 'stale' ? 'changed since sent' : ('NOT SENT' + (a.aaErr ? ' \u2014 ' + a.aaErr : ''));
@@ -762,6 +792,13 @@ function renderAaShare(){
       ${st === 'noid' ? '' : `<button class="btn small aa-resend" data-id="${esc(a.id)}"${busy ? ' disabled' : ''}>${busy ? 'Sending\u2026' : 'Resend'}</button>`}
     </div>`;
   }).join('');
+  list.innerHTML += state.animals.map(a=>neoPending(a).map(({n})=>{
+    const busy = aaSending.has('neo:'+a.id);
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)">
+      <span><b>${esc(n.id)}</b> \u2014 neo of ${esc(a.animalId || '(no ID)')} \u2014 NOT SENT${a.aaNeoErr ? ' \u2014 ' + esc(a.aaNeoErr) : ''}</span>
+      <button class="btn small aa-resend-neo" data-id="${esc(a.id)}"${busy ? ' disabled' : ''}>${busy ? 'Sending\u2026' : 'Resend'}</button>
+    </div>`;
+  }).join('')).join('');
   list.innerHTML += MedChart.aaCharts(AA_TOOL).map(c=>({c, st:MedChart.aaChartStatus(c)})).filter(x=>x.st !== 'sent').map(({c, st})=>{
     const label = st === 'noid' ? "no ID, can't send" : st === 'stale' ? 'changed since sent' : ('NOT SENT' + (c.aaErr ? ' \u2014 ' + c.aaErr : ''));
     const busy = MedChart.aaIsSending(c.id);
@@ -770,14 +807,14 @@ function renderAaShare(){
       ${st === 'noid' ? '' : `<button class="btn small aa-resend-chart" data-id="${esc(c.id)}"${busy ? ' disabled' : ''}>${busy ? 'Sending\u2026' : 'Resend'}</button>`}
     </div>`;
   }).join('');
-  row.classList.toggle('hidden', !(AAShare.needsSend(state.animals, aaSigText).length || MedChart.aaChartsToSend(AA_TOOL).length));
+  row.classList.toggle('hidden', !(AAShare.needsSend(state.animals, aaSigText).length || neoPendingCount() || MedChart.aaChartsToSend(AA_TOOL).length));
   if(s.unsent){ bar.textContent = `${s.unsent} item${s.unsent>1?'s':''} not sent to the Admission AA \u2014 open Shift List to resend.`; bar.classList.remove('hidden'); }
   else bar.classList.add('hidden');
 }
 function aaGuard(action){
   if(!AAShare.isOn(AA_TOOL)) return true;
   const s = AAShare.summary(state.animals, aaSigText);
-  s.unsent += MedChart.aaChartSummary(AA_TOOL).unsent;
+  s.unsent += MedChart.aaChartSummary(AA_TOOL).unsent + neoPendingCount();
   if(!s.unsent) return true;
   return confirm(`${s.unsent} item(s) (notes or medication charts) have NOT been sent to the Admission AA. ${action} anyway?\n\nCancel to go back and press Resend.`);
 }
@@ -791,6 +828,10 @@ document.getElementById('aaShareList').addEventListener('click', (e)=>{
   const a = state.animals.find(x=>x.id === b.dataset.id); if(a) aaSendAnimal(a);
 });
 document.getElementById('aaShareList').addEventListener('click', (e)=>{
+  const b = e.target.closest('.aa-resend-neo'); if(!b) return;
+  const a = state.animals.find(x=>x.id === b.dataset.id); if(a) aaSendNeos(a);
+});
+document.getElementById('aaShareList').addEventListener('click', (e)=>{
   const b = e.target.closest('.aa-resend-chart'); if(!b) return;
   const c = MedChart.loadCharts().find(x=>x.id === b.dataset.id); if(c) MedChart.aaSendChart(c);
 });
@@ -801,7 +842,8 @@ const AA_KIND = AA_TOOL === 'processing' ? 'processing_note' : 'si_note';
 const LS_ENDCHECK = 'ldh_aa_endcheck_' + AA_TOOL;
 let aaCheckedAt = '';
 async function aaCheckEntered(manual){
-  const sentNotes = state.animals.filter(a=>a.aaSentAt && String(a.aaSentId || a.animalId || '').trim());
+  const sentNotes = state.animals.filter(a=>a.aaSentAt && String(a.aaSentId || a.animalId || '').trim())
+    .concat(...state.animals.map(a=>Object.values((a.kc && a.kc.neoAa) || {})));
   const charts = MedChart.aaCharts(AA_TOOL).filter(c=>c.aaSentAt);
   const pairs = sentNotes.map(a=>({kind:AA_KIND, animal_id:a.aaSentId || a.animalId})).concat(charts.map(c=>({kind:'med_chart', animal_id:c.animalId})));
   if(!pairs.length){ if(manual) alert('Nothing has been sent to the Admission AA yet.'); return false; }
@@ -830,6 +872,15 @@ function aaEndCheckRows(){
     if(st === 'noid') rows.push({id, what:'Notes', state:'bad', text:"No animal ID, can't send"});
     else if(st === 'notsent' || st === 'stale') rows.push({id, what:'Notes', state:'bad', text: st === 'stale' ? 'NOT SENT: changed since it was sent' : 'NOT SENT'});
     else rows.push({id, what:'Notes', state: a.aaEnteredAt ? 'ok' : 'wait', text: a.aaEnteredAt ? 'Entered in ShelterMate' : 'Sent, waiting for the Admission AA to enter'});
+  });
+  state.animals.filter(a=>a.registered).forEach(a=>{
+    const todo = neoPending(a).map(x=>x.n.id);
+    neoNotesFor(a).forEach((n,i)=>{
+      const what = 'Neo of ' + (a.animalId || '(no ID)'), rec = (a.kc.neoAa||{})[n.id] || {};
+      if(!n.id) rows.push({id:'neo '+(i+1), what, state:'bad', text:"No shelter number, can't send"});
+      else if(todo.includes(n.id)) rows.push({id:n.id, what, state:'bad', text:'NOT SENT'});
+      else rows.push({id:n.id, what, state: rec.aaEnteredAt ? 'ok' : 'wait', text: rec.aaEnteredAt ? 'Entered in ShelterMate' : 'Sent, waiting for the Admission AA to enter'});
+    });
   });
   MedChart.aaCharts(AA_TOOL).forEach(c=>{
     const st = MedChart.aaChartStatus(c), id = c.animalId || '(no ID)';
@@ -2731,7 +2782,7 @@ function examFormHtml(a){
     h += `<div class="pe-field" style="margin-top:10px"><div class="lbl">Check list</div>
       <select class="plain" id="fld_checklist" style="width:100%">
         ${[['','Standard cat exam'],['kitten','Kitten intake'],['queen','Queen and litter intake']].map(([v,l])=>`<option value="${v}" ${(a.checklist||'')===v?'selected':''}>${l}</option>`).join('')}
-      </select></div>`;
+      </select>${a.checklist==='kitten' && gramsIn(a.weight)[0] >= FULL_PE_GRAMS ? `<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;font-weight:600"><input type="checkbox" id="fld_shortIntake" ${a.kc.shortIntake?'checked':''} style="width:18px;height:18px;margin:0"> Use kitten intake (no time for full PE)</label>` : ''}</div>`;
     if(usesIntakeForm(a)) return h + checklistFormHtml(a);
     if(needsFullPe(a)) dropKittenStep(a);
   }
@@ -3100,7 +3151,7 @@ function neoNotesHtml(a){
   if(!neosOf(a).length) return '';
   const notes = neoNotesFor(a);
   return `<div class="pe-field" id="neoNotes"><div class="lbl">Notes for each kitten</div>` + (notes.length
-    ? '<p style="font-size:11.5px;color:var(--ink-soft)">Written from the entry above. Copy each one into that kitten\u2019s ShelterMate record. They are also in the Word file.</p>' +
+    ? '<p style="font-size:11.5px;color:var(--ink-soft)">Written from the entry above. With Share with Admission AA on, Register sends each one under its own shelter number. Copy is only for entering one yourself. They are also in the Word file.</p>' +
       notes.map((n,i)=>`<div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button type="button" class="btn small" data-neocopy="${i}">Copy</button>
         <details style="flex:1"><summary style="cursor:pointer;font-size:13px;font-weight:600">${esc(n.title)}</summary><pre data-neotext="${i}" style="white-space:pre-wrap;font-size:12px;background:var(--paper-2);border-radius:8px;padding:8px;margin-top:6px">${esc(n.text)}</pre></details></div>`).join('')
     : '') + '</div>';
@@ -3236,6 +3287,8 @@ function assembleChecklist(a, L){
   return L.join('\n');
 }
 function bindExamForm(a){
+  const shortEl = document.getElementById('fld_shortIntake');
+  if(shortEl) shortEl.addEventListener('change', ()=>{ a.kc.shortIntake = shortEl.checked; a.noteEdited = null; saveShift(); openExam(a.id); });
   const listEl = document.getElementById('fld_checklist');
   if(listEl) listEl.addEventListener('change', ()=>{
     a.checklist = listEl.value; a.noteEdited = null;
@@ -3802,7 +3855,7 @@ function bindExamForm(a){
   const markBtn = document.getElementById('markDoneBtn');
   if(markBtn) markBtn.addEventListener('click', async ()=>{
     if(!a.registered && a.checklist==='queen'){ const blank = neosOf(a).filter(n=>!String(n.id||'').trim()).length;
-      if(blank && !confirm(blank+' neo(s) have no shelter number, so they will not be counted on the dashboard. Register anyway?')) return; }
+      if(blank && !confirm(blank+' neo(s) have no shelter number, so they will not be counted on the dashboard and their notes will NOT be sent to the Admission AA. Register anyway?')) return; }
     if(!a.registered && usesIntakeForm(a) && !a.nextStep && !confirm('No next step in pathway chosen (the status change). Register anyway?')) return;
     if(!a.registered && !(await confirmNotDoneElsewhere(a))){ openExam(a.id); return; }
     a.registered = !a.registered;
@@ -4189,6 +4242,7 @@ async function buildWordFile(opts){
     pages.push({ title:`${a.animalId||'(no ID)'} \u2014 ${a.location||''}`, text: a.noteEdited!==null ? a.noteEdited : assembleNote(a) });
     neoNotesFor(a).forEach(n=>pages.push({ title:`${n.title} \u2014 ${a.location||''}`, text:n.text }));
   });
+  if(opts && opts.neo != null){ const n = neoNotesFor(only[0])[opts.neo]; pages.length = 0; if(n) pages.push({ title:`${n.title} \u2014 ${only[0].location||''}`, text:n.text }); }
   pages.forEach((page,i)=>{
     const noteText = page.text;
     if(i>0) paras += WORD_PAGE_BREAK;
