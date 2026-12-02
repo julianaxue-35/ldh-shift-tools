@@ -136,6 +136,8 @@
   function detectFreq(text) {
     var low = text.toLowerCase();
     if (/\beod\b|\be\.o\.d\.?\b|every\s+(other|second|2nd|alternate)\s+day|\balternate\s+days?\b|\bq\s?48\s?h|every\s+48\s+hours?|every\s+2\s+days?|\bon\s+alternate\b/.test(low)) return 'EOD';
+    if (/\bbiw\b|\bb\.i\.w\.?\b|twice[\s-]+(a\s+|per\s+)?week(ly)?|two\s+times\s+(a\s+|per\s+)?week|\b2\s*x\s*\/?\s*(a\s+|per\s+)?week/.test(low)) return 'BIW';
+    if (/\bsiw\b|\bs\.i\.w\.?\b|once[\s-]+(a\s+|per\s+|every\s+)?week(ly)?|every\s+(week|7\s+days)|\bq\s?7\s?d|\bq\s?1\s?w|\b1\s*x\s*\/?\s*(a\s+|per\s+)?week/.test(low)) return 'SIW';
     if (/\btid\b|\bt\.i\.d\.?\b|\btds\b|\bthrice[\s-]+(a\s+)?(day|daily)|\bthree\s+times\s+(a\s+|per\s+|each\s+|every\s+)?(day|daily)|\b3\s*(x|times)\s*\/?\s*(a\s+|per\s+)?(day|daily)|\bq\s?8\s?h|every\s+(8|eight)\s+hours?/.test(low)) return 'TID';
     if (/\bbid\b|\bb\.i\.d\.?\b|twice[\s-]+(a\s+)?(day|daily)|two\s+times\s+(a\s+)?(day|daily)|\b2\s*x\s*\/?\s*(a\s+)?(day|daily)|\bq\s?12\s?h|every\s+12\s+hours?|morning\s+and\s+(night|evening)|am\s+and\s+pm/.test(low)) return 'BID';
     if (/\bsid\b|\bs\.i\.d\.?\b|\bonce[\s-]+(a\s+|per\s+|every\s+)?(day|daily)\b|\bonce\s+daily|\boid\b|\bqd\b|\bq\s?24\s?h|every\s+24\s+hours?|every\s+day\b|\b1\s*x\s*\/?\s*(a\s+)?(day|daily)|\bdaily\b/.test(low)) return 'SID';
@@ -258,8 +260,15 @@
     if (!route) return '';
     return ROUTE_WORDS[route] || String(route).toLowerCase();
   }
+  // The frequency drop-down shared by every tool and by both Medication Charts forms.
+  var FREQ_OPTIONS = [['SID', 'SID (once daily)'], ['BID', 'BID (twice daily)'], ['TID', 'TID (three times daily)'], ['EOD', 'EOD (every other day)'], ['SIW', 'SIW (once a week)'], ['BIW', 'BIW (twice a week)']];
+  function freqSelectHtml(i, freq) {
+    return '<select class="plain" data-mfield="freq" data-mi="' + i + '" style="max-width:100%">' + FREQ_OPTIONS.map(function (o) {
+      return '<option value="' + o[0] + '"' + (o[0] === freq ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('') + '</select>';
+  }
   function freqWords(freq) {
-    return freq === 'TID' ? 'three times daily' : freq === 'BID' ? 'twice daily' : (freq === 'SID' ? 'once daily' : (freq === 'EOD' ? 'every other day' : (freq || '')));
+    return freq === 'SIW' ? 'once weekly' : freq === 'BIW' ? 'twice weekly' : freq === 'TID' ? 'three times daily' : freq === 'BID' ? 'twice daily' : (freq === 'SID' ? 'once daily' : (freq === 'EOD' ? 'every other day' : (freq || '')));
   }
   function needsFood(med) {
     return med.drugKey === 'meloxicam' || /must be given with food/i.test(med.drugWarning || '') ||
@@ -390,7 +399,7 @@
       var warnings = [];
       if (!drug) warnings.push('Drug not recognised — pick manually');
       if (fuzzy) warnings.push('Read "' + fuzzy.word + '" as ' + drug.label + ' — check the spelling');
-      if (!freq) warnings.push('Frequency unclear — confirm SID/BID/TID');
+      if (!freq) warnings.push('Frequency unclear — confirm the frequency');
       if (meloxWarn) warnings.push(meloxWarn);
       if (!route) warnings.push('Route unclear — confirm');
       if (!days) warnings.push('Duration unclear — confirm number of days');
@@ -448,6 +457,10 @@
         if (med.freq === 'TID') { a = '◯'; md = '◯'; p = '◯'; }
         else if (med.freq === 'BID') { a = '◯'; p = '◯'; }
         else if (med.freq === 'EOD') { if (k % 2 === 1) { if (med.startSlot === 'PM') p = '◯'; else a = '◯'; } }   // every other day: days 1, 3, 5...
+        else if (med.freq === 'SIW' || med.freq === 'BIW') {   // once a week: days 1, 8; twice a week: days 1, 4, 8, 11 (2026-12-02)
+          var dayInWeek = ((k - 1) % 7) + 1;
+          if (dayInWeek === 1 || (med.freq === 'BIW' && dayInWeek === 4)) { if (med.startSlot === 'PM') p = '◯'; else a = '◯'; }
+        }
         else if (med.startSlot === 'PM') { p = '◯'; }
         else { a = '◯'; }
       } else if (k === D + 1) {
@@ -1479,6 +1492,7 @@
     aaApplyCheckAll: aaApplyCheckAll,
     recheckDisplay: recheckDisplay,
     computeGrid: computeGrid,
+    freqSelectHtml: freqSelectHtml, freqOptions: FREQ_OPTIONS,
     medStartOffset: medStartOffset,
     chartBaseOffset: chartBaseOffset,
     gridShift: gridShift,

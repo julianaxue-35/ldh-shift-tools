@@ -33,9 +33,9 @@ const t = require('./check')('frequency-words');
   await page.evaluate(() => { const meds = MedChart.parseMedPlan('gabapentin 0.25ml po BID for 4 days'); MedChart.saveCharts([{ id: 'c1', sourceAnimalId: 'x', sourceTool: 'surgery', createdAt: new Date().toISOString(), animalId: 'F-1', species: 'dog', weight: '10', location: 'P1', vetInCharge: 'JX', problemList: '', startOption: 'tomorrow', meds }]); });
   await page.reload(); await page.waitForSelector('[data-chartid="c1"]');
   await page.click('[data-edit="c1"]');
-  const vals = await page.$$eval('input[name^="ec_freq_"]', rs => rs.map(r => r.value));
-  t.ok(vals.join() === 'SID,BID,TID,EOD', 'the Edit form offers SID, BID, TID and EOD: ' + vals.join());
-  await page.check('input[name="ec_freq_0"][value="EOD"]');
+  const vals = await page.$$eval('select[data-mfield="freq"] option', rs => rs.map(r => r.value));
+  t.ok(vals.join() === 'SID,BID,TID,EOD,SIW,BIW', 'the Edit form offers SID, BID, TID, EOD, SIW and BIW: ' + vals.join());
+  await page.selectOption('select[data-mfield="freq"]', 'EOD');
   await page.click('#ec_saveBtn');
   await page.waitForTimeout(300);
   const f = await page.evaluate(() => MedChart.loadCharts()[0].meds[0].freq + '|' + MedChart.labelFor(MedChart.loadCharts()[0].meds[0], new Date(), "tomorrow"));
@@ -45,7 +45,7 @@ const t = require('./check')('frequency-words');
   // the three shift tools offer it too
   for (const file of ['sick-injured.html', 'processing.html', 'surgery.html']) {
     const src = require('fs').readFileSync(path.resolve(__dirname, '..', file), 'utf8');
-    t.ok(/value="EOD"/.test(src), file + ': the frequency picker has EOD');
+    t.ok(/MedChart\.freqSelectHtml\(/.test(src), file + ': the frequency picker (a drop-down with EOD) is used');
   }
   t.done();
 })();
