@@ -505,7 +505,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-11-30.4';
+const APP_VERSION = '2026-12-02.2';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -648,6 +648,10 @@ function dropKittenStep(a){
 const NEO_TREAT_WEEKS = 4;
 const neosOf = a => Array.isArray(a.kc.neos) ? a.kc.neos : [];
 function litterWeeks(a){ const t = String(a.kc.litterAge||''), v = parseFloat(t); return isNaN(v) ? null : (/day/i.test(t) ? v/7 : v); }
+/* 2026-12-02: neos of 6 weeks or older can go to juvenile foster while the queen stays (her status stays Awaiting sort), so their own
+   notes say Awaiting foster; younger litters follow the queen. */
+const NEO_FOSTER_WEEKS = 6;
+const neosToFoster = a => { const w = litterWeeks(a); return a.checklist==='queen' && w !== null && w >= NEO_FOSTER_WEEKS; };
 const litterTooYoung = a => { const w = litterWeeks(a); return w !== null && w < NEO_TREAT_WEEKS; };
 /* Under 400 g usually gets no treatment, so that is filled in when the whole litter is under (by age under 4 weeks if no weights).
    It is only a default: she can tap treatments anyway, and in a mixed litter (380 g and 400 g) nothing is assumed. */
@@ -712,8 +716,7 @@ async function aaSendAnimal(a){
     else { a.aaErr = AAShare.lastError(); }
   } finally { aaSending.delete(a.id); renderAaShare(); }
 }
-/* 2026-11-30: a queen's Register also sends each neo's own note, under the neo's shelter number (numbers in a row then show as one
-   litter card). Tracked per neo, so a resend never brings back a card that has not changed. */
+/* 2026-11-30: a queen's Register also sends each neo's own note, under the neo's shelter number. Tracked per neo, so a resend never brings back a card that has not changed. */
 const neoSig = text => AAShare.sig(AAShare.normalize(String(text).split('\n').filter(l=>!/^Initials:/.test(l)).join('\n'), []));
 const neoPending = a => !a.registered ? [] : neoNotesFor(a).map((n,i)=>({n,i})).filter(x=>x.n.id && ((a.kc.neoAa||{})[x.n.id]||{}).aaSig !== neoSig(x.n.text));
 const neoPendingCount = () => state.animals.reduce((sum,a)=>sum + neoPending(a).length, 0);
@@ -726,7 +729,7 @@ async function aaSendNeos(a){
     for(const {n,i} of neoPending(a)){
       let docxB64 = '';
       try{ const f = await buildWordFile({only:[a], neo:i}); if(f) docxB64 = await aaFileToB64(f); }catch(e){ docxB64 = ''; }
-      const body = AAShare.buildBody({kind:'processing_note', animal:{animalId:n.id, location:a.location}, noteText:n.text, docxB64, sentBy:vetOf(a), priority:aaPriorityOf(a)});
+      const body = AAShare.buildBody({kind:'processing_note', animal:{animalId:n.id, location:a.location}, noteText:n.text, docxB64, sentBy:vetOf(a), priority:aaPriorityOf(a) || (a.aaPriorityChoice !== false && neosToFoster(a) && !neoForEuth(neosOf(a).find(x=>String(x.id||'').trim()===n.id)||{}))});
       if(body && await AAShare.send(body)){ (a.kc.neoAa = a.kc.neoAa || {})[n.id] = { aaSentAt:new Date().toISOString(), aaSig:neoSig(n.text), aaSentId:n.id, aaEnteredAt:'' }; a.aaNeoErr = ''; saveShift(); }
       else a.aaNeoErr = AAShare.lastError();
     }
@@ -2590,14 +2593,11 @@ function chartDraftHtml(a, draft, planText){
       <div style="margin-top:6px"><label style="font-size:12px"><input type="checkbox" data-mfield="nurseSend" data-mi="${i}" ${m.nurseSend===true?'checked':''}> Send to nurse to make up (tick if this one needs a label made up)</label></div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;align-items:flex-end">
         <div><label style="font-size:11px">Frequency</label><br>
-          <label style="font-size:12px;margin-right:8px"><input type="radio" name="freq_${i}" data-mfield="freq" data-mi="${i}" value="SID" ${m.freq==='SID'?'checked':''}> SID</label>
-          <label style="font-size:12px"><input type="radio" name="freq_${i}" data-mfield="freq" data-mi="${i}" value="BID" ${m.freq==='BID'?'checked':''}> BID</label>
-          <label style="font-size:12px;margin-left:8px"><input type="radio" name="freq_${i}" data-mfield="freq" data-mi="${i}" value="TID" ${m.freq==='TID'?'checked':''}> TID</label>
-          <label style="font-size:12px;margin-left:8px"><input type="radio" name="freq_${i}" data-mfield="freq" data-mi="${i}" value="EOD" ${m.freq==='EOD'?'checked':''}> EOD (every other day)</label></div>
+          ${MedChart.freqSelectHtml(i, m.freq)}</div>
         <div><label style="font-size:11px">Days</label><br>
           <input type="number" class="plain" data-mfield="days" data-mi="${i}" value="${esc(m.days)}" min="1" max="14" style="width:60px">
           <div style="font-size:11px;color:var(--ink-soft);margin-top:2px" data-recheck="${i}">Recheck ${esc(MedChart.recheckDisplay(m) || '—')}</div></div>
-        <div><label style="font-size:11px">If once-daily, start</label><br>
+        <div><label style="font-size:11px">If once a day or less, start</label><br>
           <label style="font-size:12px;margin-right:8px"><input type="radio" name="slot_${i}" data-mfield="startSlot" data-mi="${i}" value="AM" ${m.startSlot!=='PM'?'checked':''}> AM</label>
           <label style="font-size:12px"><input type="radio" name="slot_${i}" data-mfield="startSlot" data-mi="${i}" value="PM" ${m.startSlot==='PM'?'checked':''}> PM</label></div>
         <div><label style="font-size:11px">Day 1 starts</label><br>
@@ -3132,7 +3132,7 @@ function neoNotesFor(a){
   const v = x => String(x==null?'':x).trim() || '-';
   const all = ongoingText(a).split('\n').map(x=>x.trim()).filter(Boolean), at = all.findIndex(x=>/^kitten plan:?$/i.test(x));
   const plan = (at < 0 ? [] : all.slice(at+1)).filter(x=>!/^humane euthanasia:/i.test(x));
-  const mum = v(a.animalId), steps = allNextSteps(a);
+  const mum = v(a.animalId), steps = neosToFoster(a) ? ['Awaiting foster'] : allNextSteps(a);
   return neosOf(a).map((n,i)=>{
     const euth = neoForEuth(n);
     const L = [`Animal ID: ${v(n.id)}    Location: ${v(a.location)}    Weight: ${v(n.weight)}`,

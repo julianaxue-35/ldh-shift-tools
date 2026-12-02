@@ -47,10 +47,10 @@ const ROOT = path.resolve(__dirname, '..');
   // the frequency picker offers TID
   await page.evaluate(() => { const meds = MedChart.parseMedPlan('gabapentin 0.25ml po TID for 4 days'); MedChart.saveCharts([{ id: 'c1', sourceAnimalId: 'x', sourceTool: 'surgery', createdAt: new Date().toISOString(), animalId: 'FICT', meds }]); });
   await page.reload(); await page.waitForSelector('[data-chartid="c1"]'); await page.click('[data-edit="c1"]');
-  t.ok(await page.isChecked('input[name="ec_freq_0"][value="TID"]'), 'the Edit form shows TID ticked');
+  t.ok(await page.inputValue('select[data-mfield="freq"]') === 'TID', 'the Edit form shows TID selected');
   for (const f of ['medication-charts.html', 'sick-injured.html', 'processing.html']) {
     const s = fs.readFileSync(path.join(ROOT, f), 'utf8');
-    t.ok((s.match(/value="TID"/g) || []).length === (s.match(/value="EOD" \$\{m\.freq/g) || []).length, f + ': every frequency picker has TID');
+    t.ok(/MedChart\.freqSelectHtml\(/.test(s), f + ': the frequency drop-down (which includes TID) is used');
   }
   t.ok(errs.length === 0, 'no page errors: ' + errs.join('; '));
   await browser.close(); t.done();
