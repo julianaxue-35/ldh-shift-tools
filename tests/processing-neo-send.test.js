@@ -45,6 +45,24 @@ const ROOT = path.resolve(__dirname, '..'), ORIGIN = 'https://ldh.test';
     const rows = await page.evaluate(() => aaEndCheckRows().map(r => r.id + ':' + r.state));
     t.ok(['900101', '900102'].every(i => rows.some(x => x === i + ':wait' || x === i + ':ok')) && rows.includes('neo 3:bad'), 'end-of-shift check covers each neo: ' + rows.join());
 
+    // ---- neos of 6 weeks or older go to foster while the queen stays (2026-12-02) ----
+    const litter = age => page.evaluate((age) => {
+      state.animals = []; const a = makeAnimal({ animalId: '900300', species: 'cat', location: 'Cat transport' });
+      a.checklist = 'queen'; a.nextStep = 'Awaiting sort'; a.kc = { litterAge: age, neos: [{ id: '900301', sex: 'F', health: 'Healthy', weight: '700 g' }, { id: '900302', sex: 'M', health: 'Unhealthy', euth: true, weight: '600 g' }] };
+      state.animals.push(a); saveShift(); return { steps: allNextSteps(a), neos: neoNotesFor(a).map(n => n.text), queen: assembleNote(a) };
+    }, age);
+    let L6 = await litter('6');
+    t.ok(/Next step in pathway: Awaiting foster\b/.test(L6.neos[0]) && !/Awaiting sort/.test(L6.neos[0]), '6 weeks: the neo note says Awaiting foster');
+    t.ok(!/Next step in pathway/.test(L6.neos[1]) && /Humane euthanasia/.test(L6.neos[1]), 'a neo going for euthanasia keeps only that');
+    t.ok(L6.steps.join() === 'Awaiting sort' && /Awaiting sort/.test(L6.queen), 'the queen stays Awaiting sort');
+    L6 = await litter('5.9'); t.ok(/Awaiting sort/.test(L6.neos[0]), 'under 6 weeks the neos follow the queen: Awaiting sort');
+    L6 = await litter('8 weeks'); t.ok(/Next step in pathway: Awaiting foster/.test(L6.neos[0]), 'older litters too');
+    L6 = await litter(''); t.ok(/Awaiting sort/.test(L6.neos[0]), 'no age typed: follows the queen');
+    sent.length = 0;
+    await page.evaluate(() => { const a = state.animals[0]; a.kc.litterAge = '6'; a.registered = true; saveShift(); aaSendNeos(a); }); await page.waitForTimeout(1200);
+    const nb = sent.find(x => x.animal_id === '900301');
+    t.ok(nb && nb.payload.priority === true, 'a neo awaiting foster is sent as a PRIORITY card: ' + JSON.stringify(nb && nb.payload.priority));
+
     // ---- 750 g and over: kitten intake by choice ----
     const k = (age, reason, litter) => page.evaluate(({ age, reason, litter }) => {
       state.animals = []; const a = makeAnimal({ animalId: '900200', species: 'cat', location: 'Cat transport' });
