@@ -505,7 +505,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-02.2';
+const APP_VERSION = '2026-12-03.1';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -3142,7 +3142,7 @@ function neoNotesFor(a){
       `Vet treatments: ${v(litterTreatments(a))}`, '', 'PLAN:'];
     if(euth) L.push('Humane euthanasia.');
     else { L.push(...plan); if(steps.length) L.push(`Next step in pathway: ${steps.join('; ')}`);
-      const g = gramsIn(n.weight)[0]; if(!(g >= FULL_PE_GRAMS)) L.push(`Substatus: ${PE_AT_SX}`); }
+      const g = gramsIn(n.weight)[0]; if(neosToFoster(a) || !(g >= FULL_PE_GRAMS)) L.push(`Substatus: ${PE_AT_SX}`); }   // neos of 6+ weeks go to foster with this substatus
     L.push(`Initials: ${v(vetOf(a))}`);
     return { id: String(n.id||'').trim(), title: `${String(n.id||'').trim() || 'Neo '+(i+1)+' of '+mum}`, text: L.join('\n') };
   });
