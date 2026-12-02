@@ -716,8 +716,7 @@ async function aaSendAnimal(a){
     else { a.aaErr = AAShare.lastError(); }
   } finally { aaSending.delete(a.id); renderAaShare(); }
 }
-/* 2026-11-30: a queen's Register also sends each neo's own note, under the neo's shelter number (numbers in a row then show as one
-   litter card). Tracked per neo, so a resend never brings back a card that has not changed. */
+/* 2026-11-30: a queen's Register also sends each neo's own note, under the neo's shelter number. Tracked per neo, so a resend never brings back a card that has not changed. */
 const neoSig = text => AAShare.sig(AAShare.normalize(String(text).split('\n').filter(l=>!/^Initials:/.test(l)).join('\n'), []));
 const neoPending = a => !a.registered ? [] : neoNotesFor(a).map((n,i)=>({n,i})).filter(x=>x.n.id && ((a.kc.neoAa||{})[x.n.id]||{}).aaSig !== neoSig(x.n.text));
 const neoPendingCount = () => state.animals.reduce((sum,a)=>sum + neoPending(a).length, 0);
