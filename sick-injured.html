@@ -522,6 +522,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 <script src="vendor/jszip.min.js"></script>
 <script src="sync-code.js"></script>
 <script src="dash-sync.js"></script>
+<script src="court-tools.js"></script>
 <script src="aa-share.js"></script>
 <script src="behaviour-send.js"></script>
 <script src="medchart.js"></script>
@@ -673,7 +674,8 @@ function aaEndCheckRows(){
   });
   return rows;
 }
-function aaEndCheckHtml(){
+function aaEndCheckHtml(){ return aaEndCheckHtmlBase() + CourtTools.ezyHtml(state.animals, esc); }
+function aaEndCheckHtmlBase(){
   if(!AAShare.isOn(AA_TOOL)) return '<p>Sharing is off, so nothing is being sent to the Admission AA from this phone. Turn it on in the Share card if you want this shift\'s notes to go across.</p>' +
     (() => { const n = state.animals.filter(a=>!a.registered && !a.doneElsewhere); return n.length ? `<p style="margin-top:8px"><b>${n.length}</b> animal(s) are not registered yet: ${n.map(a=>esc(a.animalId||'(no ID)')).join(', ')}.</p>` : ''; })();
   const rows = aaEndCheckRows();
@@ -725,7 +727,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-02.1';
+const APP_VERSION = '2026-12-03.2';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -789,6 +791,7 @@ function syncListToDashboard(animals, shift) { DashSync.addToList(animals, shift
 function dashCatchUp(){
   if(localStorage.getItem(LS_SHIFT_DATE) !== todayStr()) return;
   DashSync.catchUp(state.animals, 'sick_injured', a=> a.flagged ? planExcerpt(a.plan, 140) : undefined).then(n=>{ if(n) saveShift(); });
+  CourtTools.catchUp(state.animals, saveShift);
 }
 window.addEventListener('load', ()=>{ setTimeout(dashCatchUp, 2500); });
 window.addEventListener('online', dashCatchUp);
@@ -2914,6 +2917,7 @@ function examFormHtml(a){
       ${PATHWAY_OPTIONS.map(o=>`<option ${a.pathway===o?'selected':''}>${esc(o)}</option>`).join('')}
     </select></div>`;
 
+  h += CourtTools.ezyTickHtml(a);
   h += `<div class="row-actions"><button class="btn small rust" id="markDoneBtn">${a.registered?'Registered ✓ — click to undo':'Register to Word & Excel'}</button> <span class="bh-wrap">${BehaviourSend.buttonHtml(a, aaSigText(a))}</span></div>${aaRegisterHint()}`;
   return h;
 }
@@ -3138,6 +3142,8 @@ function bindExamForm(a){
   });
   bindChartDraft(a, body);
 
+  const ezyChk = document.getElementById('ezyChargedChk');
+  if(ezyChk) ezyChk.addEventListener('change', ()=>{ a.ezyCharged = ezyChk.checked; saveShift(); });
   const markBtn = document.getElementById('markDoneBtn');
   if(markBtn) markBtn.addEventListener('click', async ()=>{
     if(!a.registered && !(await confirmNotDoneElsewhere(a))){ openExam(a.id); return; }
@@ -3154,6 +3160,8 @@ function bindExamForm(a){
         alert('Saved to register.');
       }
       syncCompletionToDashboard(a, 'sick_injured', a.flagged ? planExcerpt(a.plan, 140) : undefined);   // only flagged animals feed a one-line plan back to the dashboard
+      CourtTools.onRegister(a); saveShift();                                   // court hold: schedule the next check, ask about ezyVet
+      CourtTools.sendDone(a).then(ok=>{ if(ok) saveShift(); });
       aaAfterRegister(a);
     }
     openExam(a.id);
