@@ -497,6 +497,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 <script src="vendor/jszip.min.js"></script>
 <script src="sync-code.js"></script>
 <script src="dash-sync.js"></script>
+<script src="court-tools.js"></script>
 <script src="aa-share.js"></script>
 <script src="behaviour-send.js"></script>
 <script src="medchart.js"></script>
@@ -505,7 +506,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-03.1';
+const APP_VERSION = '2026-12-03.2';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -560,6 +561,7 @@ function dashCatchUp(){
     state.animals.forEach(a=>{ if(a.registered && !a.doneElsewhere) a.dashConfirmed = false; }); } }catch(e){}
   DashSync.catchUp(state.animals, 'processing').then(n=>{ if(n) saveShift(); });
   state.animals.forEach(syncNeos);
+  CourtTools.catchUp(state.animals, saveShift);
 }
 window.addEventListener('load', ()=>{ setTimeout(dashCatchUp, 2500); });
 window.addEventListener('online', dashCatchUp);
@@ -893,7 +895,8 @@ function aaEndCheckRows(){
   });
   return rows;
 }
-function aaEndCheckHtml(){
+function aaEndCheckHtml(){ return aaEndCheckHtmlBase() + CourtTools.ezyHtml(state.animals, esc); }
+function aaEndCheckHtmlBase(){
   if(!AAShare.isOn(AA_TOOL)) return '<p>Sharing is off, so nothing is being sent to the Admission AA from this phone. Turn it on in the Share card if you want this shift\'s notes to go across.</p>' +
     (() => { const n = state.animals.filter(a=>!a.registered && !a.doneElsewhere); return n.length ? `<p style="margin-top:8px"><b>${n.length}</b> animal(s) are not registered yet: ${n.map(a=>esc(a.animalId||'(no ID)')).join(', ')}.</p>` : ''; })();
   const rows = aaEndCheckRows();
@@ -1706,6 +1709,7 @@ function examFormHtml28(a){
       <option value="">-</option>
       ${PATHWAY_OPTIONS_28.map(o=>`<option ${a.pathway===o?'selected':''}>${esc(o)}</option>`).join('')}
     </select></div>`;
+  h += CourtTools.ezyTickHtml(a);
   h += `<div class="row-actions"><button class="btn small rust" id="markDoneBtn">${a.registered?'Registered ✓ — click to undo':'Register to Word & Excel'}</button> <span class="bh-wrap">${BehaviourSend.buttonHtml(a, aaSigText(a))}</span></div>${aaRegisterHint(a)}`;
   return h;
 }
@@ -1805,13 +1809,16 @@ function bindExamForm28(a){
     openExam(a.id);
   });
   bindChartDraft(a, body);
+  const ezyChk = document.getElementById('ezyChargedChk');
+  if(ezyChk) ezyChk.addEventListener('change', ()=>{ a.ezyCharged = ezyChk.checked; saveShift(); });
   const markBtn = document.getElementById('markDoneBtn');
   if(markBtn) markBtn.addEventListener('click', async ()=>{
     if(!a.registered && !(await confirmNotDoneElsewhere(a))){ openExam(a.id); return; }
     a.registered = !a.registered;
     if(!a.registered) aaWarnRetract(a);
-    if(a.registered){ alert('Saved to register.'); syncCompletionToDashboard(a, 'processing'); a.dashSynced = true; }
+    if(a.registered){ alert('Saved to register.'); syncCompletionToDashboard(a, 'processing'); a.dashSynced = true; CourtTools.onRegister(a); }
     saveShift(); openExam(a.id);
+    if(a.registered) CourtTools.sendDone(a).then(ok=>{ if(ok) saveShift(); });
     aaAfterRegister(a);
   });
 }
@@ -2181,6 +2188,21 @@ document.getElementById('add28DayBtn').addEventListener('click', ()=>{
   renderShiftList();
   openExam(a.id);
 });
+/* 2026-12-03: dogs opened from the dashboard's Court hold checks card arrive as 28-day checks (visual, or a full PE under sedation). */
+function handleCourtHandoff(){
+  const items = CourtTools.readHandoff();
+  if(!items.length) return;
+  checkStaleShiftBeforeAdd();
+  items.forEach(it=>{
+    const tag = String(it.id).trim().toUpperCase();
+    if(state.animals.some(x=>String(x.animalId||'').trim().toUpperCase() === tag)) return;   // already on the list
+    const a = add28DayAnimal();
+    a.animalId = tag; a.location = String(it.location||'').trim(); a.visualOnly = it.kind !== 'pe';
+  });
+  saveShift(); renderShiftList();
+  history.replaceState(null, '', location.pathname);
+}
+document.addEventListener('DOMContentLoaded', handleCourtHandoff);   // after the whole script has run (it needs the list code below)
 [['addKittenBtn','kitten'],['addQueenBtn','queen']].forEach(([id, list])=>document.getElementById(id).addEventListener('click', ()=>{
   if(!checkStaleShiftBeforeAdd()) return;
   const a = makeAnimal({animalId:'', location:'', dueDate:'', species:'cat', ageYears:'', sex: list==='queen' ? 'F' : ''});
