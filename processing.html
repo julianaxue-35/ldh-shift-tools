@@ -3142,7 +3142,7 @@ function neoNotesFor(a){
       `Vet treatments: ${v(litterTreatments(a))}`, '', 'PLAN:'];
     if(euth) L.push('Humane euthanasia.');
     else { L.push(...plan); if(steps.length) L.push(`Next step in pathway: ${steps.join('; ')}`);
-      const g = gramsIn(n.weight)[0]; if(neosToFoster(a) || !(g >= FULL_PE_GRAMS)) L.push(`Substatus: ${PE_AT_SX}`); }   // neos of 6+ weeks go to foster with this substatus
+      L.push(`Substatus: ${PE_AT_SX}`); }   // a neo has the intake only, never the full exam, so every neo carries it
     L.push(`Initials: ${v(vetOf(a))}`);
     return { id: String(n.id||'').trim(), title: `${String(n.id||'').trim() || 'Neo '+(i+1)+' of '+mum}`, text: L.join('\n') };
   });
