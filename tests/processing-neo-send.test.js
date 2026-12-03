@@ -58,6 +58,10 @@ const ROOT = path.resolve(__dirname, '..'), ORIGIN = 'https://ldh.test';
     L6 = await litter('5.9'); t.ok(/Awaiting sort/.test(L6.neos[0]), 'under 6 weeks the neos follow the queen: Awaiting sort');
     L6 = await litter('8 weeks'); t.ok(/Next step in pathway: Awaiting foster/.test(L6.neos[0]), 'older litters too');
     L6 = await litter(''); t.ok(/Awaiting sort/.test(L6.neos[0]), 'no age typed: follows the queen');
+    // a heavy neo (800 g) has no PE at the intake, so at 6 weeks or older it still carries the substatus
+    const heavy = age => page.evaluate((age) => { const a = state.animals[0]; a.kc.litterAge = age; a.kc.neos = [{ id: '900301', sex: 'F', health: 'Healthy', weight: '800 g' }]; return neoNotesFor(a)[0].text; }, age);
+    t.ok(/Substatus: Physical exam at surgery/.test(await heavy('6')), 'every neo carries the substatus, whatever its weight (6 weeks)');
+    t.ok(/Substatus: Physical exam at surgery/.test(await heavy('3')), 'and at any age: a neo never has the full exam');
     sent.length = 0;
     await page.evaluate(() => { const a = state.animals[0]; a.kc.litterAge = '6'; a.registered = true; saveShift(); aaSendNeos(a); }); await page.waitForTimeout(1200);
     const nb = sent.find(x => x.animal_id === '900301');
