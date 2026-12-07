@@ -20,7 +20,7 @@
   // sheets (see project_ldh_medication_treatment_sheets memory) —
   // keep this list in sync if a drug is added/renamed there.
   var DRUG_VOCAB = [
-    { key: 'amoxyclav', label: 'Amoxyclav', aliases: ['amoxyclav', 'amoxi-clav', 'amoxiclav', 'clavulox', 'amoxicillin clavulanate', 'amoxy-clav', 'amoxy clav', 'amoxi clav', 'amoxycillin clavulanate', 'amoxicillin clavulanic', 'amoxycillin clavulanic', 'amoxicillin/clavulanate', 'amoxycillin/clavulanate', 'amoxicillin-clavulanate', 'amoxycillin-clavulanate'], route: 'PO' },
+    { key: 'amoxyclav', label: 'Amoxyclav', aliases: ['amoxyclav', 'amoxi-clav', 'amoxiclav', 'clavulox', 'noroclav', 'amoxicillin clavulanate', 'amoxy-clav', 'amoxy clav', 'amoxi clav', 'amoxycillin clavulanate', 'amoxicillin clavulanic', 'amoxycillin clavulanic', 'amoxicillin/clavulanate', 'amoxycillin/clavulanate', 'amoxicillin-clavulanate', 'amoxycillin-clavulanate'], route: 'PO' },
     { key: 'doxycycline-paste', label: 'Doxycycline paste', aliases: ['doxycycline paste', 'doxy paste'], route: 'PO' },
     { key: 'doxycycline', label: 'Doxycycline', aliases: ['doxycycline', 'doxy'], route: 'PO' },
     { key: 'doxybrome', label: 'Doxybrom', aliases: ['doxybrome', 'doxybrom'], route: 'PO' },
@@ -31,7 +31,7 @@
     { key: 'chlorsig', label: 'Chlorsig', aliases: ['chlorsig', 'chloramphenicol'], route: 'Ophthalmic (eye)' },
     { key: 'famvir', label: 'Famvir', aliases: ['famvir', 'famciclovir'], route: 'PO' },
     { key: 'mirtazapine-transdermal', label: 'Mirtazapine (transdermal)', aliases: ['mirataz', 'mirtazapine transdermal'], route: 'Transdermal' },
-    { key: 'mirtazapine', label: 'Mirtazapine', aliases: ['mirtazapine'], route: 'PO' },
+    { key: 'mirtazapine', label: 'Mirtazapine', aliases: ['mirtazapine', 'mirtaz'], route: 'PO' },
     { key: 'buprenorphine', label: 'Buprenorphine', aliases: ['buprenorphine', 'bupredyne', 'buprenodale'], route: 'Transmucosal' },
     { key: 'fluoxetine', label: 'Fluoxetine', aliases: ['fluoxetine', 'prozac'], route: 'PO' },
     { key: 'trazodone', label: 'Trazodone', aliases: ['trazodone'], route: 'PO' },
@@ -157,7 +157,10 @@
 
   // "ongoing" with no number of days is charted for 14 days (the length of the chart)
   var ONGOING_DAYS = 14;
+  // "recheck in 2 days" / "review with vet in 1 week" is when the VET looks again, never the length of the course.
+  var VET_REVIEW_IN_RE = /\b(?:re-?check|review|revisit|re-?assess)\b[^,;.\n\d]{0,30}?\b(?:in|after)\s+\d+\s*(?:days?|weeks?|d)\b/gi;
   function detectDays(text) {
+    text = String(text).replace(VET_REVIEW_IN_RE, ' ');
     var m = text.match(/(?:\bfor\b|\bx\b|\u00d7|\bover\b)\s*(\d+)\s*days?\b/i);
     if (m) return parseInt(m[1], 10);
     var w = text.match(/(?:\bfor\b|\bx\b|\u00d7|\bover\b)\s*(\d+)\s*weeks?\b/i);
@@ -187,8 +190,9 @@
   }
 
   function detectDoseText(text) {
+    text = String(text).replace(/\b(one|two)(?=\s*clicks?\b)/gi, function (w) { return w.toLowerCase() === 'one' ? '1' : '2'; });
     // A bare "T" is a tablet ("2T" = 2 tablets); a fraction ("1/2T", "1 1/2 tablets") is read whole, not just its denominator.
-    var m = text.match(/((?:\d+\s+)?\d+\/\d+|\d+(?:\.\d+)?)\s*(tablets?|tabs?|capsules?|caps?|ml|drops?|notch(?:es)?|T\b)/i);
+    var m = text.match(/((?:\d+\s+)?\d+\/\d+|\d+(?:\.\d+)?)\s*(tablets?|tabs?|capsules?|caps?|ml|drops?|notch(?:es)?|clicks?|T\b)/i);
     if (m) {
       if (/^t$/i.test(m[2])) {
         var qty = parseQtyToken(m[1]);
@@ -243,6 +247,34 @@
       .split(/\n|;/)
       .map(function (s) { return s.trim(); })
       .filter(Boolean);
+  }
+
+  // ---- never erase her words (2026-12-07) ----
+  // The tidy label is rebuilt only from drug, strength, dose, route, frequency and days. Anything else on the line would be
+  // lost when it replaces the line, so everything the label CAN carry is taken out here: if a word is left over, the line
+  // is kept exactly as she typed it.
+  var CARRIED_PATTERNS = [
+    /^\s*\(?\d{1,2}[.)]\s+/, /\([^()]*mg\/kg\)/g, /\b(?:review|re-?check|until|till|to|by)\s+(?:due\s+|on\s+)?\d{1,2}\s*\/\s*\d{1,2}(?:\s*\/\s*\d{2,4})?/g,
+    /\b(?:start(?:ed)?|commence|continue|cont|begin|initiate|administer|apply|instil+)\b(?:\s+on\b)?/g,
+    /\b(?:morning and (?:night|evening)|am and pm|(?:once|twice|thrice|two times|three times|[123]\s*(?:x|times))[\s\/-]*(?:(?:a|per|each|every)\s+)?(?:daily|day|weekly|week)|every\s+(?:other|second|2nd|alternate)\s+day|(?:on\s+)?alternate\s+days?|every\s+(?:\d+|eight)\s+(?:hours?|days?)|every\s+(?:day|week)|daily|weekly)\b/g,
+    /\b(?:bid|tid|tds|sid|oid|qd|eod|siw|biw|b\.i\.d|t\.i\.d|s\.i\.d|q\s?\d+\s?[hdw])\b\.?/g,
+    /\b(?:po|orally|oral|by mouth|sc|subcut(?:aneous(?:ly)?)?|injection|transdermal(?:ly)?|transmucosal(?:ly)?|otic|ophthalmic|(?:in|into)\s+(?:the\s+)?(?:eye|ear)|eye|ear)\b/g,
+    /\b(?:ongoing|on-going)\b/g,
+    /(?:\d+\s+)?\d+(?:\.\d+)?(?:\s*[\/+:]\s*\d+(?:\.\d+)?)*\s*(?:mg|mcg|ml|g|%|tablets?|tabs?|capsules?|caps?|drops?|notch(?:es)?|clicks?|days?|weeks?|t|d)?(?:\s*(?:\/|:|per)\s*\d*\s*(?:ml|kg))?(?![a-z])/g,
+    /\b(?:one|two|three|four|five|half|quarter|tablets?|tabs?|capsules?|caps?|clicks?|paste|suspension|susp|syrup|liquid|solution|drops?|ointment)\b/g,
+    /\b(?:for|over|of|an?|the|x|on|at)\b/g
+  ];
+  function hasExtraWords(line, drug, fuzzy, unknownName) {
+    var rest = ' ' + String(line).toLowerCase() + ' ';
+    var names = drug ? drug.aliases.concat(fuzzy ? [fuzzy.word] : []) : [unknownName];
+    names.filter(Boolean).sort(function (a, b) { return b.length - a.length; })
+      .forEach(function (n) { rest = rest.split(String(n).toLowerCase()).join(' '); });
+    CARRIED_PATTERNS.forEach(function (re) { rest = rest.replace(re, ' '); });
+    return /[a-z]/.test(rest);
+  }
+  // A line that is only an instruction ("recheck with vet in 2 days", "monitor appetite") is not another medication.
+  function isFollowOnLine(line) {
+    return /^\s*(?:please\s+|then\s+)?(?:re-?check|review|revisit|re-?assess|monitor|vet\b|stop if)/i.test(line) && !findDrug(line);
   }
 
   // ---- Full-sentence label (2026-10-13) ----
@@ -321,18 +353,20 @@
   function putLabelsInNote(text, chart) {
     var base = new Date(chart.createdAt || Date.now());
     var meds = (chart.meds || []).filter(function (m) { return m.rawText; });
+    var used = {};   // follow-on lines now carried inside a label, so they are not written twice
     return String(text || '').split('\n').map(function (line) {
       var core = line.replace(RECHECK_MARK_RE, '').trim();
       for (var i = 0; i < meds.length; i++) {
         if (meds[i].rawText.trim() !== core) continue;
         var label = labelFor(meds[i], base, chart.startOption);
         if (!label) return line;
+        (meds[i].followOn || []).forEach(function (f) { used[f] = true; });
         var mg = MGKG_RE.exec(core);
         if (mg && !MGKG_RE.test(label)) label = /, review due /.test(label) ? label.replace(/(, review due .+)$/, ' ' + mg[0] + '$1') : label + ' ' + mg[0];
         return label;
       }
       return line;
-    }).join('\n');
+    }).filter(function (line) { return !used[line.replace(RECHECK_MARK_RE, '').trim()]; }).join('\n');
   }
   function isMeloxicamMed(med) {
     return med.drugKey === 'meloxicam' || /\bmeloxicam\b|\bmetacam\b/i.test(med.drugLabel || '');
@@ -376,9 +410,14 @@
   // default (never left silently blank in the preview), plus a
   // `warnings` list naming exactly what to double-check.
   function parseMedPlan(text, species) {
-    return splitLines(text).map(function (line) {
+    var lines = [], followOns = [];
+    splitLines(text).forEach(function (l) {
       // our own "(recheck d/m)" note-marker is not a date the vet typed: the chart works the recheck out from the days
-      line = line.replace(RECHECK_MARK_RE, '');
+      l = l.replace(RECHECK_MARK_RE, '');
+      if (!isFollowOnLine(l)) lines.push(l);
+      else if (lines.length) (followOns[lines.length - 1] = followOns[lines.length - 1] || []).push(l);
+    });
+    return lines.map(function (line, idx) {
       var parts = splitInstruction(line);
       var drug = findDrug(line), fuzzy = null;
       if (!drug) { fuzzy = findDrugFuzzy(line); if (fuzzy) drug = fuzzy.drug; }
@@ -394,6 +433,13 @@
       // Fluoxetine is ALWAYS once daily too (no rabbit exception)
       if (drug && drug.key === 'fluoxetine') { if (freq === 'BID' || freq === 'TID') meloxWarn = 'Fluoxetine is once daily only: set to once daily'; freq = 'SID'; }
       var route = detectRoute(line, drug);
+      // the mirtazapine pen: each click delivers 1.88mg
+      var clicks = drug && /^mirtazapine/.test(drug.key) && /^(.+?)\s*clicks?$/i.exec(doseText);
+      if (clicks) {
+        var n = parseQtyToken(clicks[1]);
+        if (n > 0) doseText += ' (' + (Math.round(n * 188) / 100) + 'mg)';
+        route = detectRoute(line, null) || 'Transdermal';
+      }
       var days = detectDays(line);
       var formSuffix = drug ? detectFormSuffix(line, drug.key) : '';
       var warnings = [];
@@ -436,6 +482,12 @@
       // is kept word for word as the label wording that goes to the nurses and into the note. The Drug field stays the short name
       // (the spreadsheet has little room for it): the two are never made to follow each other.
       if (/\bgive\b/i.test(line) || /,\s*(?:stop|review)\b/i.test(line)) { row.labelEdited = true; row.labelText = line.replace(/\s+/g, ' ').replace(/[.\s]+$/, ''); }
+      else if (hasExtraWords(line, drug, fuzzy, fallbackLabel) || followOns[idx]) {
+        row.labelEdited = true;
+        row.followOn = followOns[idx] || [];
+        row.labelText = [line].concat(row.followOn).join(', ').replace(/\s+/g, ' ').replace(/[.\s]+$/, '');
+        if (needsFood(row) && !/with food/i.test(row.labelText)) row.labelText += '. Must be given with food' + (isMeloxicamMed(row) ? '. Stop if vomiting, diarrhoea, or not eating' : '');
+      }
       return row;
     });
   }
