@@ -22,7 +22,7 @@ test('T does not swallow the start of TID or another word', () => {
 
 test('the chart reads "2T" as 2 tablets (no second 500mg in the label)', () => {
   const m = M.parseMedPlan('noroclav 500mg: 2T PO BID for 5 days')[0];
-  assert.equal(m.doseText, '2 tablets'); assert.match(m.labelText, /^noroclav 500mg 2 tablets orally twice daily/);
+  assert.equal(m.doseText, '2 tablets'); assert.match(m.labelText, /^Amoxyclav 500mg 2 tablets orally twice daily/);
   assert.equal(M.parseMedPlan('noroclav 500mg: 1T PO BID for 5 days')[0].doseText, '1 tablet');
   assert.equal(M.parseMedPlan('noroclav 500mg: 1/2T PO SID for 5 days')[0].doseText, '1/2 tablet');
   assert.equal(M.parseMedPlan('amoxyclav 250mg: give 1 1/2 tablets PO BID for 5 days')[0].doseText, '1 1/2 tablets');
