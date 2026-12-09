@@ -317,11 +317,12 @@ body.ldh-locked > *:not(#ldh-gate){display:none}
   </div>
 
   <div class="card" id="aaShareCard" style="margin-bottom:12px">
-    <label style="display:flex;gap:10px;align-items:center;font-weight:600;cursor:pointer">
+    <div id="aaMainBox" class="hidden" style="border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13px;line-height:1.5"></div>
+    <label id="aaShareLabel" style="display:flex;gap:10px;align-items:center;font-weight:600;cursor:pointer">
       <input type="checkbox" id="aaShareToggle" style="width:20px;height:20px">
       Share this shift with Admission AA
     </label>
-    <p style="font-size:12px;color:var(--ink-soft);margin:6px 0 0;line-height:1.5">While this is on, each animal you register is sent to the Admission AA to enter in ShelterMate. Finish the notes <b>before</b> you register. Off = nothing is sent. When the Admission AA has entered it, the animal shows <b>Entered in ShelterMate</b> here by itself; anything they have not entered still needs you to tick it off.</p>
+    <p id="aaShareHelp" style="font-size:12px;color:var(--ink-soft);margin:6px 0 0;line-height:1.5">While this is on, each animal you register is sent to the Admission AA to enter in ShelterMate. Finish the notes <b>before</b> you register. Off = nothing is sent. When the Admission AA has entered it, the animal shows <b>Entered in ShelterMate</b> here by itself; anything they have not entered still needs you to tick it off.</p>
     <p id="aaShareSummary" style="font-size:13px;margin:8px 0 0"></p>
     <div id="aaShareList"></div>
     <div class="row-actions hidden" id="aaResendRow"><button class="btn small" id="aaResendAll">Resend all</button></div>
@@ -402,7 +403,8 @@ body.ldh-locked > *:not(#ldh-gate){display:none}
 
     <details class="faq-item">
       <summary>Is there a &ldquo;Send to Admission AA&rdquo; option in Surgery?</summary>
-      <div class="a">Yes. On the <b>Shift list</b> tab, turn on <b>Share this shift with Admission AA</b>. Each animal you register is then sent to the Admission AA (note plus a Word file) to enter in ShelterMate. Finish the notes <b>before</b> you press Register. Each completed animal shows <b>Sent to AA</b>, then <b>Entered in ShelterMate</b> once the Admission AA has done it. If the notes change after sending they are marked <b>NOT SENT</b> with a Resend button. Anything the Admission AA has not entered by the end of the day still shows the red <b>Entered on ShelterMate</b> reminder, so the surgery nurse can enter it and tick it off.</div>
+      <div class="a">Yes. On the <b>Shift list</b> tab, turn on <b>Share this shift with Admission AA</b>. Each animal you register is then sent to the Admission AA (note plus a Word file) to enter in ShelterMate. Finish the notes <b>before</b> you press Register. Each completed animal shows <b>Sent to AA</b>, then <b>Entered in ShelterMate</b> once the Admission AA has done it. If the notes change after sending they are marked <b>NOT SENT</b> with a Resend button. Anything the Admission AA has not entered by the end of the day still shows the red <b>Entered on ShelterMate</b> reminder, so the surgery nurse can enter it and tick it off.<br><br>
+      <b>With shift sharing on, one MAIN device does the sending.</b> It is the device that loaded the booking spreadsheet (or whichever pressed <b>Make this the main device</b>), and it has the only AA switch. Press Register on any station as usual: the main device sends the note, and updates it by itself if entries are added before the Admission AA enters it. Resend buttons show only on the main device. Keep it open and online, or nothing is sent.</div>
     </details>
     <details class="faq-item">
       <summary>What syncs, and how do I know it has?</summary>
@@ -655,7 +657,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-07.2';
+const APP_VERSION = '2026-12-09.1';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -2976,6 +2978,7 @@ function renderParsedBookingTable(rows){
       state.animals.push(a);
     });
     syncListToDashboard(rows, 'surgery');
+    offerMain();   // the device that loads the booking sheet does the sending to the Admission AA
     const noLoc = rows.filter(r=>!String(r.location||'').trim()).map(r=>r.animalId);
     saveShift(); renderShiftList();
     document.getElementById('bookingXlsxInput').value = '';
@@ -3248,6 +3251,89 @@ document.getElementById('monBar').addEventListener('click', e=>{
 });
 setInterval(renderMonBar, 20000);
 const AA_TOOL = 'surgery', AA_KIND = 'surgery_note';
+/* ---------- main device (2026-12-09) ----------
+   With shift sharing on, ONE device does all the sending to the Admission AA: the one that loaded the booking spreadsheet (or took
+   over with the button). Before this the AA switch was on each device separately, so a Register on a tablet with it off sent nothing,
+   and a second switch re-sent everything. The marker rides along on the shared animals; the newest one wins. With sharing off a
+   device sends its own notes, as before. */
+const LS_DEVICE = 'ldh_surgery_device_v1', LS_MAIN = 'ldh_surgery_main_v1';
+const AA_AUTO = { settleMs: 10000, quietMs: 120000 };   // wait for a tablet's entries to finish arriving; wait for edits to stop before updating a card
+let deviceIdMemo = '';
+function deviceId(){
+  if(deviceIdMemo) return deviceIdMemo;
+  try{ deviceIdMemo = localStorage.getItem(LS_DEVICE) || ''; }catch(e){}
+  if(!deviceIdMemo){ deviceIdMemo = Math.random().toString(36).slice(2, 10); try{ localStorage.setItem(LS_DEVICE, deviceIdMemo); }catch(e){} }
+  return deviceIdMemo;
+}
+function loadMain(){ try{ const m = JSON.parse(localStorage.getItem(LS_MAIN)||'null'); return m && m.d === shareTodayKey() ? m : null; }catch(e){ return null; } }
+function storeMain(m){ try{ localStorage.setItem(LS_MAIN, JSON.stringify(m)); }catch(e){} }
+const sharedShift = () => shareReady && share.on;
+const isMain = () => { const m = loadMain(); return !!m && m.dev === deviceId(); };
+const aaIsSender = () => !sharedShift() || isMain();
+// always later than the marker it replaces, even if this device's clock is behind
+const mainStamp = old => new Date(Math.max(Date.now(), old ? (Date.parse(old.at) || 0) + 1 : 0)).toISOString();
+function claimMain(){
+  const old = loadMain();
+  storeMain({ d: shareTodayKey(), at: mainStamp(old), dev: deviceId(), by: (vetInitEl.value || nurseInitEl.value || '').trim(), aa: AAShare.isOn(AA_TOOL) });
+  renderShiftList();
+  if(sharedShift()) shareSchedulePush();
+}
+// never takes over silently from another device while sharing is on
+function offerMain(){
+  if(sharedShift() && loadMain() && !isMain() && !confirm('Another device is the MAIN device (it sends the notes to the Admission AA).\n\nMake THIS device the main one instead?')) return;
+  claimMain();
+}
+function aaMainBoxRender(){
+  const box = document.getElementById('aaMainBox'), label = document.getElementById('aaShareLabel');
+  if(!box || !label) return;
+  const shared = sharedShift(), m = loadMain(), mine = shared && isMain();
+  box.classList.toggle('hidden', !shared);
+  label.style.display = shared && !mine ? 'none' : 'flex';
+  label.classList.toggle('hidden', shared && !mine);
+  const help = document.getElementById('aaShareHelp'); if(help) help.classList.toggle('hidden', shared && !mine);
+  if(!shared){ box.innerHTML = ''; return; }
+  const button = '<div style="margin-top:8px"><button type="button" class="btn small secondary" id="aaMakeMain">Make this the main device</button></div>';
+  if(mine) box.innerHTML = '<b>This is the MAIN device:</b> it sends the notes to the Admission AA for every station. Keep it open.' +
+    (AAShare.isOn(AA_TOOL) ? '' : ' <b>Turn on the switch below to start sending.</b>');
+  else if(m){
+    const at = new Date(m.at).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+    box.innerHTML = `Notes are sent by the <b>main device</b> (set ${esc(at)}${m.by ? ' by ' + esc(m.by) : ''}). Press Register here as usual.` +
+      (m.aa ? '' : ' <b>AA sharing is OFF on the main device, so nothing is being sent.</b>') + button;
+  } else box.innerHTML = '<b>No main device yet: nothing is being sent to the Admission AA.</b> Load the booking spreadsheet on the main computer, or use this button.' + button;
+}
+// the main device's switch position travels with the marker, so the other stations can say if nothing is being sent
+function aaMainSyncSwitch(){
+  const m = loadMain();
+  if(!m || m.dev !== deviceId() || m.aa === AAShare.isOn(AA_TOOL)) return;
+  storeMain(Object.assign({}, m, { aa: AAShare.isOn(AA_TOOL), at: mainStamp(m) }));
+  if(sharedShift()) shareSchedulePush();
+}
+const aaFailed = {}, aaWaiting = {};   // id -> the note's fingerprint (failed to send / waiting to settle)
+const aaIdChanged = a => !!a.aaSentId && String(a.animalId||'').trim().toUpperCase() !== a.aaSentId.toUpperCase();
+// Does this one need her to press something? On a shared shift the main device sends and updates by itself, so only failures do.
+function aaNeedsHer(a, st){
+  if(st === 'sent' || st === 'na') return false;
+  if(!sharedShift() || st === 'noid') return true;
+  return !!a.aaErr || aaIdChanged(a) || (st === 'stale' && !!a.aaEnteredAt);
+}
+let aaAutoBusy = false;
+async function aaAutoRun(){
+  if(aaAutoBusy || !sharedShift() || !isMain() || !AAShare.isOn(AA_TOOL)) return;
+  aaAutoBusy = true;
+  try{
+    for(const a of state.animals.slice()){
+      const st = a.registered ? AAShare.status(a, aaSigText(a)) : 'na';
+      if(st !== 'notsent' && st !== 'stale'){ delete aaWaiting[a.id]; continue; }
+      const sig = AAShare.sig(aaSigText(a)), now = Date.now();
+      const w = aaWaiting[a.id] && aaWaiting[a.id].sig === sig ? aaWaiting[a.id] : (aaWaiting[a.id] = { sig, since: now });
+      if(aaFailed[a.id] === sig || aaIdChanged(a)) continue;   // hers to decide
+      if(st === 'notsent'){ if(now - w.since >= AA_AUTO.settleMs) await aaSendAnimal(a); continue; }
+      if(a.aaEnteredAt || now - w.since < AA_AUTO.quietMs) continue;
+      if(!(await aaCheckEntered(false)) || a.aaEnteredAt) continue;   // cannot tell, or already entered: no second card by itself
+      await aaSendAnimal(a);
+    }
+  } finally { aaAutoBusy = false; }
+}
 // The fingerprint ignores the Date/Vet/Nurse line and closing initials, so a nurse change or midnight is not an "edit".
 // The Paperwork-by line is filled in by the Admission AA's initials afterwards, so it is not an edit; a priority tick is.
 const aaSigText = a => (a.aaPriority ? '[PRIORITY]\n' : '') + AAShare.normalize(bhNoteOf(a).replace(/^Paperwork by:.*$/m, ''), [vetInitEl.value, nurseInitEl.value, vetOf(a), nurseOf(a)]);
@@ -3256,7 +3342,7 @@ function aaFileToB64(file){
   return new Promise((res, rej)=>{ const r = new FileReader(); r.onload = ()=>res(String(r.result).split(',')[1] || ''); r.onerror = ()=>rej(r.error); r.readAsDataURL(file); });
 }
 async function aaSendAnimal(a){
-  if(aaSending.has(a.id)) return;
+  if(aaSending.has(a.id) || !aaIsSender()) return;
   const idNow = String(a.animalId || '').trim();
   if(a.aaSentId && idNow && a.aaSentId.toUpperCase() !== idNow.toUpperCase()){
     if(!confirm(`Notes for ${a.aaSentId} were already sent to the Admission AA. Sending under ${idNow} adds a NEW card, and the old ${a.aaSentId} card stays until the Admission AA removes it.\n\nSend as ${idNow}?`)) return;
@@ -3270,23 +3356,33 @@ async function aaSendAnimal(a){
     try{ const f = await buildWordFile({only:[a]}); if(f) docxB64 = await aaFileToB64(f); }catch(e){ docxB64 = ''; }
     const body = AAShare.buildBody({kind:AA_KIND, animal:a, noteText, docxB64, sentBy:vetOf(a), priority:!!a.aaPriority, dueMins:60});
     if(!body) return;
-    if(await AAShare.send(body)){ a.aaSentAt = new Date().toISOString(); a.aaSig = sigNow; a.aaSentId = idNow; a.aaErr = ''; a.aaEnteredAt = ''; saveShift(); }
-    else { a.aaErr = AAShare.lastError(); }
+    if(await AAShare.send(body)){ a.aaSentAt = new Date().toISOString(); a.aaSig = sigNow; a.aaSentId = idNow; a.aaErr = ''; a.aaEnteredAt = ''; delete aaFailed[a.id]; saveShift(); }
+    else { a.aaErr = AAShare.lastError(); aaFailed[a.id] = sigNow; saveShift(); }
   } finally { aaSending.delete(a.id); renderAaShare(); renderShiftList(); }
 }
-function aaAfterRegister(a){ if(AAShare.isOn(AA_TOOL) && a && a.registered) aaSendAnimal(a); }
+function aaAfterRegister(a){
+  if(!AAShare.isOn(AA_TOOL) || !a || !a.registered || !aaIsSender()) return;
+  if(!sharedShift()){ aaSendAnimal(a); return; }
+  sharePull().then(()=>aaSendAnimal(a));   // fetch the other stations' latest entries first
+}
 function aaSendPending(){ AAShare.needsSend(state.animals, aaSigText).forEach(aaSendAnimal); }
 // Undoing a registration or deleting an animal cannot unsend its card, so say so.
 function aaWarnRetract(a){
   if(a && a.aaSentAt) alert(`Notes for ${a.animalId || 'this animal'} were already sent to the Admission AA. That card stays on their page: tell them to ignore or remove it.`);
 }
 function aaBadgeHtml(a){
-  const label = AAShare.badge(a, a && a.registered ? aaSigText(a) : '');
-  if(!label || (!AAShare.isOn(AA_TOOL) && !a.aaSentAt)) return '';
+  if(!a || !a.registered) return '';
+  const shared = sharedShift(), m = loadMain(), sender = aaIsSender();
+  const on = sender ? AAShare.isOn(AA_TOOL) : !!(m && m.aa);
+  if(!on && !a.aaSentAt) return '';
+  let label = AAShare.badge(a, aaSigText(a));
+  // other stations only report what the main device has done
+  if(!sender) label = !a.aaSentAt ? 'Waiting for main device' : (a.aaEnteredAt ? 'Entered in ShelterMate' : 'Sent to AA');
+  else if(shared && label === 'NOT SENT' && !aaNeedsHer(a, AAShare.status(a, aaSigText(a)))) label = a.aaSentAt ? 'Update sending soon' : 'Sending soon';
   const good = label === 'Entered in ShelterMate', bad = label === 'NOT SENT' || label === 'No ID';
   const txt = good ? 'Entered in ShelterMate ✓' : label === 'Sent to AA' ? 'Sent to AA ✓' : label;
   return `<span class="badge aa-badge" style="${good ? 'background:var(--teal-soft);color:var(--teal-dark)' : bad ? 'background:var(--rust-soft);color:var(--rust)' : 'background:var(--amber-soft);color:#8a5a00'}">${esc(txt)}</span>` +
-    (bad && label === 'NOT SENT' ? ` <button class="btn small aa-resend-btn" data-aaresend="${esc(a.id)}">Resend</button>` : '');
+    (label === 'NOT SENT' ? ` <button class="btn small aa-resend-btn" data-aaresend="${esc(a.id)}">Resend</button>` : '');
 }
 function renderAaShare(){
   if(AAShare.isOn(AA_TOOL) && !state.animals.length) AAShare.setOn(AA_TOOL, false);   // an empty list means the shift is over
@@ -3296,11 +3392,23 @@ function renderAaShare(){
   const bar = document.getElementById('aaRedBar'), list = document.getElementById('aaShareList');
   const sum = document.getElementById('aaShareSummary'), row = document.getElementById('aaResendRow');
   if(!bar || !list) return;
+  aaMainSyncSwitch();
+  aaMainBoxRender();
+  if(sharedShift() && !isMain()){   // not the sending station: no list, no buttons; warn only if nobody is the main device
+    list.innerHTML = ''; row.classList.add('hidden');
+    const done = state.animals.filter(a=>a.registered && a.aaSentAt);
+    sum.textContent = done.length ? `${done.length} sent` + (done.some(a=>a.aaEnteredAt) ? ` · ${done.filter(a=>a.aaEnteredAt).length} entered in ShelterMate` : '') : '';
+    const none = !loadMain() && state.animals.length > 0;
+    if(none) bar.textContent = 'No main device: nothing is being sent to the Admission AA — open Shift list.';
+    bar.classList.toggle('hidden', !none);
+    return;
+  }
   if(!on){ bar.classList.add('hidden'); list.innerHTML = ''; sum.textContent = ''; row.classList.add('hidden'); return; }
   const s = AAShare.summary(state.animals, aaSigText);
   const entered = state.animals.filter(a=>a.registered && AAShare.status(a, aaSigText(a)) === 'sent' && a.aaEnteredAt).length;
-  sum.textContent = `${s.sent} sent` + (s.unsent ? ` · ${s.unsent} not sent` : '') + (entered ? ` · ${entered} entered in ShelterMate` : '');
-  list.innerHTML = state.animals.filter(a=>a.registered).map(a=>({a, st:AAShare.status(a, aaSigText(a))})).filter(x=>x.st !== 'sent').map(({a, st})=>{
+  const needs = state.animals.filter(a=>a.registered).map(a=>({a, st:AAShare.status(a, aaSigText(a))})).filter(x=>aaNeedsHer(x.a, x.st));
+  sum.textContent = `${s.sent} sent` + (s.unsent > needs.length ? ` · ${s.unsent - needs.length} sending soon` : '') + (needs.length ? ` · ${needs.length} not sent` : '') + (entered ? ` · ${entered} entered in ShelterMate` : '');
+  list.innerHTML = needs.map(({a, st})=>{
     const label = st === 'noid' ? "no ID, can't send" : st === 'stale' ? 'changed since sent' : ('NOT SENT' + (a.aaErr ? ' — ' + a.aaErr : ''));
     const busy = aaSending.has(a.id);
     return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)">
@@ -3308,12 +3416,12 @@ function renderAaShare(){
       ${st === 'noid' ? '' : `<button class="btn small aa-resend" data-id="${esc(a.id)}"${busy ? ' disabled' : ''}>${busy ? 'Sending…' : 'Resend'}</button>`}
     </div>`;
   }).join('');
-  row.classList.toggle('hidden', !AAShare.needsSend(state.animals, aaSigText).length);
-  if(s.unsent){ bar.textContent = `${s.unsent} note${s.unsent>1?'s':''} not sent to the Admission AA — open Shift list to resend.`; bar.classList.remove('hidden'); }
+  row.classList.toggle('hidden', !needs.some(x=>x.st !== 'noid'));
+  if(needs.length){ bar.textContent = `${needs.length} note${needs.length>1?'s':''} not sent to the Admission AA — open Shift list to resend.`; bar.classList.remove('hidden'); }
   else bar.classList.add('hidden');
 }
 function aaGuard(action){
-  if(!AAShare.isOn(AA_TOOL)) return true;
+  if(!AAShare.isOn(AA_TOOL) || !aaIsSender()) return true;
   const s = AAShare.summary(state.animals, aaSigText);
   if(!s.unsent) return true;
   return confirm(`${s.unsent} note(s) have NOT been sent to the Admission AA. ${action} anyway?\n\nCancel to go back and press Resend.`);
@@ -3332,9 +3440,11 @@ async function aaCheckEntered(manual){
   renderShiftList(); renderAaShare();
   return true;
 }
+document.getElementById('aaMainBox').addEventListener('click', (e)=>{ if(e.target.closest('#aaMakeMain')) offerMain(); });
 document.getElementById('aaShareToggle').addEventListener('change', (e)=>{
   AAShare.setOn(AA_TOOL, e.target.checked);
-  if(e.target.checked) aaSendPending();
+  // on a shared shift the automatic rules decide, so switching on never makes a second card for one the AA has entered
+  if(e.target.checked){ if(sharedShift()) aaAutoRun(); else aaSendPending(); }
   renderAaShare();
 });
 document.getElementById('aaShareList').addEventListener('click', (e)=>{
@@ -5583,7 +5693,7 @@ document.getElementById('shareExportBtn').addEventListener('click', async ()=>{
    stations editing different parts of one animal don't overwrite each other. */
 const SHARE_URL = 'https://yeazfafvylawwgoxlhbl.supabase.co';
 const LS_SHARE_ON = 'ldh_surgery_share_on_v1';
-const SHARE_LOCAL_ONLY_KEYS = ['examSectionsOpen','cloudScrubbed','chipTickRemote','aaSentAt','aaSig','aaSentId','aaErr','aaEnteredAt','aaEnteredBy','dentalChart','vetPlan'];   // (2026-10-21: microchipNum now syncs between the stations; it still never goes to the dashboard)
+const SHARE_LOCAL_ONLY_KEYS = ['examSectionsOpen','cloudScrubbed','chipTickRemote','dentalChart','vetPlan','mainDev'];   // (2026-12-09: the AA sent status now syncs, so every station shows it and a new main device does not re-send)   // (2026-10-21: microchipNum now syncs between the stations; it still never goes to the dashboard)
 const share = { initialsPending:false, client:null, on:false, base:{}, deleted:new Set(), delConfirmed:new Set(), dirty:false, scrubbed:new Set(), skipped:0, pushing:false, pushTimer:null, pollTimer:null, pullTimer:null, channel:null, sessionDate:null, redrawFor:null };
 // Any station can enter or correct the number now (it syncs to the others), so number entry is never locked
 function chipEntryLocked(a){ return false; }
@@ -5653,6 +5763,9 @@ function stripForSync(a){
   { const mine = loadVetPlan(), was = share.base[a.id] && share.base[a.id].vetPlan;
     const send = mine && (!was || String(mine.at) > String(was.at)) ? mine : was;
     if(send) c.vetPlan = shareClone(send); else delete c.vetPlan; }
+  { const mine = loadMain(), was = share.base[a.id] && share.base[a.id].mainDev;
+    const send = mine && (!was || String(mine.at) > String(was.at)) ? mine : was;
+    if(send) c.mainDev = shareClone(send); }
   /* Today's vet / nurse initials ride along on the animal rows so another station that has none set
      can pick them up. Sent only when they were just set/changed here (or on a brand-new row); otherwise
      the last-synced values are echoed back unchanged so a pull never turns into a push (no ping-pong). */
@@ -5805,6 +5918,9 @@ async function sharePull(){
     { const newest = (data||[]).map(r=>r.data && r.data.vetPlan).filter(p=>p && p.d === shareTodayKey()).sort((x,y)=>String(y.at).localeCompare(String(x.at)))[0];
       const mine = loadVetPlan();
       if(newest && (!mine || String(newest.at) > String(mine.at))){ storeVetPlan(newest); renderVetSplit(); } }
+    { const newest = (data||[]).map(r=>r.data && r.data.mainDev).filter(m=>m && m.d === shareTodayKey()).sort((x,y)=>String(y.at).localeCompare(String(x.at)))[0];
+      const mine = loadMain();
+      if(newest && (!mine || String(newest.at) > String(mine.at))){ storeMain(newest); renderAaShare(); renderShiftList(); } }
     (data||[]).forEach(row=>{
       const remote = row.data;
       if(share.deleted.has(row.id)) return;   // deleted on THIS device — never pull it back (cloud delete may still be pending)
@@ -5814,7 +5930,7 @@ async function sharePull(){
       const local = state.animals.find(x=>x.id===row.id);
       if(!local){
         const n = normalizeAnimal(Object.assign(shareClone(remote), { id: row.id }));
-        delete n.dentalChart; delete n.vetPlan; if(shareAdoptDental(n, remote.dentalChart)) syncDentalIntoNote(n);
+        delete n.dentalChart; delete n.vetPlan; delete n.mainDev; if(shareAdoptDental(n, remote.dentalChart)) syncDentalIntoNote(n);
         if(n.ticks.microchip && n.ticks.microchip.done) n.chipTickRemote = true;
         state.animals.push(n); share.base[row.id] = shareClone(remote); changed.add(row.id);
       } else if(!local.cloudScrubbed){
@@ -5855,6 +5971,7 @@ async function sharePull(){
         } else share.redrawFor = state.openId;   // show it at the first sync after they leave the field or the chart
       }
     }
+    aaAutoRun();   // the main device sends what has just arrived
     shareSetStatus(share.skipped ? 'Sharing on — ignored ' + share.skipped + ' incomplete shared record(s) to protect your list' : 'Sharing on ✓ · synced ' + nowTime(), !share.skipped);
   }catch(e){
     shareSetStatus('Sharing on — could not read: ' + ((e && (e.message||e.code)) || 'unknown') + ' (will retry)', false);
@@ -5885,6 +6002,7 @@ function shareDayNote(msg){ const el = document.getElementById('shareDayNote'); 
 function shareShowUi(on){
   document.getElementById('shareOffWrap').classList.toggle('hidden', on);
   document.getElementById('shareOnWrap').classList.toggle('hidden', !on);
+  renderShiftList();
 }
 async function shareStart(email, password){
   if(tabBlocked) return false;
