@@ -506,7 +506,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-07.1';
+const APP_VERSION = '2026-12-09.1';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -650,21 +650,22 @@ function dropKittenStep(a){
 const NEO_TREAT_WEEKS = 4;
 const neosOf = a => Array.isArray(a.kc.neos) ? a.kc.neos : [];
 function litterWeeks(a){ const t = String(a.kc.litterAge||''), v = parseFloat(t); return isNaN(v) ? null : (/day/i.test(t) ? v/7 : v); }
-/* 2026-12-02: neos of 6 weeks or older can go to juvenile foster while the queen stays (her status stays Awaiting sort), so their own
-   notes say Awaiting foster; younger litters follow the queen. */
-/* 2026-12-03: neos follow the status-by-age table (single or litter): under 8 weeks Awaiting foster; 8-16 weeks a single stray Awaiting sort with
-   the substatus "Awaiting foster for stray period", a pair or more Awaiting foster; over 16 weeks Awaiting sort; a surrender under 16 weeks Awaiting
-   foster (plan: awaiting foster during quarantine period). A neo whose mum has ID stays onsite (Awaiting sort; confirm with management). Every neo
-   also carries the substatus Physical exam at surgery (it has the intake only). No litter age typed yet: the neos follow the queen. */
+/* 2026-12-09 (her rules): the queen has the 8-day hold onsite whether stray or surrender. Neos UNDER 6 weeks are still suckling, so they stay
+   with her: Awaiting sort. From 6 weeks they can be Awaiting foster while she stays; surrendered ones carry the substatus "Awaiting foster
+   during quarantine period". Following the flowchart, a SINGLE stray of 8-16 weeks is
+   Awaiting sort with "Awaiting foster for stray period". Never Awaiting foster when mum has ID (confirm with management), on a positive Wood's lamp (ringworm: they follow
+   mum) or over 16 weeks. Every neo also carries Physical exam at surgery. No litter age typed yet: the neos follow the queen. */
+const NEO_FOSTER_WEEKS = 6, QUARANTINE_SUBSTATUS = 'Awaiting foster during quarantine period';
 function neoPathway(a){
-  const w = litterWeeks(a), k = a.kc || {}, surrender = k.reason === 'Surrender', hasId = !surrender && (k.reason === 'Stray (with ID)' || a.tt === 'YES');
+  const w = litterWeeks(a), k = a.kc || {}, reason = String(k.reason||''), surrender = /surrender/i.test(reason);
+  const hasId = !surrender && (/with id/i.test(reason) || a.tt === 'YES');
   const out = (step, subs, notes) => ({ step, substatus: subs || [], notes: notes || [] });
   if(a.checklist !== 'queen' || w === null) return null;
   if(hasId) return out('Awaiting sort', [], ['Confirm with management if foster is available.']);
-  if(w > 16) return out('Awaiting sort');
-  if(surrender) return out('Awaiting foster', [], ['Awaiting foster during quarantine period.']);
-  if(w < 8) return out('Awaiting foster');
-  return neosOf(a).length >= 2 ? out('Awaiting foster') : out('Awaiting sort', [STRAY_SUBSTATUS]);
+  if(w < NEO_FOSTER_WEEKS || w > 16 || a.uvLamp === 'POSITIVE' || k.litterWood === 'POSITIVE') return out('Awaiting sort');
+  if(surrender) return out('Awaiting foster', [QUARANTINE_SUBSTATUS]);
+  const single = neosOf(a).filter(n=>!neoForEuth(n)).length === 1;
+  return w >= 8 && single ? out('Awaiting sort', [STRAY_SUBSTATUS]) : out('Awaiting foster');
 }
 const neosToFoster = a => { const p = neoPathway(a); return !!p && p.step === 'Awaiting foster'; };
 const litterTooYoung = a => { const w = litterWeeks(a); return w !== null && w < NEO_TREAT_WEEKS; };

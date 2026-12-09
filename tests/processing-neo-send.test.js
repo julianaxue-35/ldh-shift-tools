@@ -55,20 +55,40 @@ const ROOT = path.resolve(__dirname, '..'), ORIGIN = 'https://ldh.test';
     t.ok(/Next step in pathway: Awaiting foster\b/.test(L6.neos[0]) && !/Awaiting sort/.test(L6.neos[0]), '6 weeks: the neo note says Awaiting foster');
     t.ok(!/Next step in pathway/.test(L6.neos[1]) && /Humane euthanasia/.test(L6.neos[1]), 'a neo going for euthanasia keeps only that');
     t.ok(L6.steps.join() === 'Awaiting sort' && /Awaiting sort/.test(L6.queen), 'the queen stays Awaiting sort');
-    L6 = await litter('5.9'); t.ok(/Next step in pathway: Awaiting foster/.test(L6.neos[0]), 'under 8 weeks the neos are Awaiting foster (status by age table)');
-    L6 = await litter('8 weeks'); t.ok(/Next step in pathway: Awaiting foster/.test(L6.neos[0]) && !/Awaiting foster for stray period/.test(L6.neos[0]), '8-16 weeks, a pair or more: Awaiting foster');
+    L6 = await litter('5.9'); t.ok(/Next step in pathway: Awaiting sort/.test(L6.neos[0]) && !/Awaiting foster/.test(L6.neos[0]), 'under 6 weeks the neos stay with mum: Awaiting sort');
+    L6 = await litter('8 weeks'); t.ok(/Next step in pathway: Awaiting sort/.test(L6.neos[0]) && /Awaiting foster for stray period/.test(L6.neos[0]), '8 weeks with one of two for euthanasia: the one left is a single');
     const table = (age, reason, n, id) => page.evaluate(([age, reason, n, id]) => { state.animals = []; const a = makeAnimal({ animalId: '900400', species: 'cat', location: 'Cat transport' }); a.checklist = 'queen'; a.nextStep = 'Awaiting sort';
       a.kc = { litterAge: age, reason, neos: Array.from({ length: n }, (_, i) => ({ id: '90041' + i, sex: 'F', health: 'Healthy', weight: '600 g' })) }; if(id) a.tt = 'YES'; state.animals.push(a); saveShift(); return neoNotesFor(a)[0].text; }, [age, reason, n, id]);
-    const stray = await table('10', 'Stray (no ID)', 1);
-    t.ok(/Next step in pathway: Awaiting sort/.test(stray) && /Substatus: Awaiting foster for stray period/.test(stray) && /Substatus: Physical exam at surgery/.test(stray), '8-16 weeks, a single neo: Awaiting sort with the stray-period substatus and PE at surgery');
-    const sur = await table('10', 'Surrender', 1);
-    t.ok(/Next step in pathway: Awaiting foster/.test(sur) && /Awaiting foster during quarantine period/.test(sur) && !/stray period/.test(sur), 'a surrendered neo under 16 weeks: Awaiting foster, quarantine period');
+    for (const age of ['8', '10', '16']) {
+      const x = await table(age, 'Stray (no ID)', 1);
+      t.ok(/Next step in pathway: Awaiting sort/.test(x) && /Substatus: Awaiting foster for stray period/.test(x) && /Substatus: Physical exam at surgery/.test(x), age + ' weeks, a single stray neo: Awaiting sort with the stray-period substatus');
+      const two = await table(age, 'Stray (no ID)', 2);
+      t.ok(/Next step in pathway: Awaiting foster\b/.test(two) && !/stray period/.test(two), age + ' weeks, a stray pair: Awaiting foster');
+    }
+    const stray = await table('7', 'Stray (no ID)', 1);
+    t.ok(/Next step in pathway: Awaiting foster\b/.test(stray) && !/stray period|quarantine/.test(stray), 'a single stray neo of 6-7 weeks: Awaiting foster');
+    const oneSur = await table('10', 'Surrender', 1);
+    t.ok(/Next step in pathway: Awaiting foster\b/.test(oneSur) && /quarantine period/.test(oneSur) && !/stray period/.test(oneSur), 'a single surrendered neo: quarantine period, never stray period');
+    const left = await page.evaluate(() => { const a = state.animals[0]; a.kc = { litterAge: '10', reason: 'Stray (no ID)', neos: [{ id: '900421', health: 'Healthy' }, { id: '900422', health: 'Unhealthy', euth: true }] }; return neoNotesFor(a)[0].text; });
+    t.ok(/Substatus: Awaiting foster for stray period/.test(left), 'one neo left after euthanasia counts as a single');
+    const sur = await table('6', 'Surrender', 2);
+    t.ok(/Next step in pathway: Awaiting foster/.test(sur) && /Substatus: Awaiting foster during quarantine period/.test(sur) && /Substatus: Physical exam at surgery/.test(sur), 'surrendered, 6 weeks or more: Awaiting foster with the quarantine substatus');
+    for (const reason of ['Surrender', 'Stray (no ID)']) for (const age of ['1', '3', '5.5', '40 days']) {
+      const x = await table(age, reason, 2);
+      t.ok(/Next step in pathway: Awaiting sort/.test(x) && !/Awaiting foster|quarantine/.test(x), reason + ', ' + age + ': under 6 weeks never goes to foster');
+    }
+    const typed = await table('7', 'surrender - owner moving', 1);
+    t.ok(/Substatus: Awaiting foster during quarantine period/.test(typed), 'a typed surrender history still counts as a surrender');
     const old = await table('20', 'Stray (no ID)', 2);
     t.ok(/Next step in pathway: Awaiting sort/.test(old) && /Physical exam at surgery/.test(old), 'over 16 weeks: Awaiting sort');
-    const owned = await table('5', 'Stray (with ID)', 2);
+    const owned = await table('7', 'Stray (with ID)', 2);
     t.ok(/Next step in pathway: Awaiting sort/.test(owned) && /Confirm with management/.test(owned), 'mum has ID: stays onsite, confirm with management');
-    const young = await table('7.5', 'Stray (no ID)', 1);
-    t.ok(/Next step in pathway: Awaiting foster/.test(young) && /Substatus: Physical exam at surgery/.test(young) && !/stray period/.test(young), 'a single neo under 8 weeks: Awaiting foster with PE at surgery');
+    const lamp = await page.evaluate(() => ['uvLamp', 'litterWood'].map(w => { const a = state.animals[0]; a.kc = { litterAge: '7', reason: 'Stray (no ID)', neos: [{ id: '900411', health: 'Healthy', weight: '600 g' }] }; a.tt = ''; a.uvLamp = ''; if (w === 'uvLamp') a.uvLamp = 'POSITIVE'; else a.kc.litterWood = 'POSITIVE'; return neoNotesFor(a)[0].text; }));
+    t.ok(lamp.every(x => /Next step in pathway: Awaiting sort/.test(x) && !/Awaiting foster/.test(x)), "Wood's lamp positive (mum or litter): the neos stay with mum");
+    sent.length = 0;
+    await page.evaluate(() => { const a = state.animals[0]; a.uvLamp = ''; a.kc = { litterAge: '3', neos: [{ id: '900501', health: 'Healthy', weight: '300 g' }] }; a.registered = true; saveShift(); aaSendNeos(a); }); await page.waitForTimeout(1200);
+    const yb = sent.find(x => x.animal_id === '900501');
+    t.ok(yb && !yb.payload.priority, 'a neo under 6 weeks is not sent as PRIORITY: ' + JSON.stringify(yb && yb.payload.priority));
     L6 = await litter(''); t.ok(/Awaiting sort/.test(L6.neos[0]), 'no age typed: follows the queen');
     // a heavy neo (800 g) has no PE at the intake, so at 6 weeks or older it still carries the substatus
     const heavy = age => page.evaluate((age) => { const a = state.animals[0]; a.kc.litterAge = age; a.kc.neos = [{ id: '900301', sex: 'F', health: 'Healthy', weight: '800 g' }]; return neoNotesFor(a)[0].text; }, age);
