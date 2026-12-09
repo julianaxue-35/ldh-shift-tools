@@ -1346,12 +1346,12 @@
   }
 
   function formatMgPerKg(n, decimals) {
-    var f = decimals === 3 ? 1000 : 10;
+    var f = decimals === 3 ? 1000 : 100;
     return String(Math.round(n * f) / f);
   }
 
   // Clonidine doses are tiny and usually written in mcg ("100mcg"), so it alone is read in mcg as well as mg
-  // (converted to mg) and its mg/kg is shown to 3 decimal places; every other drug keeps 1 decimal.
+  // (converted to mg) and its mg/kg is shown to 3 decimal places; every other drug gets up to 2.
   var CLONIDINE_STRENGTH_RE = /(\d+(?:\.\d+)?)\s*(mcg|\u00b5g|ug|mg)\b(?!\s*\/\s*kg)(?!\s*(?:\/|per|:)\s*1?\s*m[lL]s?\b)/i;
 
   // Returns { mgPerKg, insertAt } for one instruction line, or null if it
