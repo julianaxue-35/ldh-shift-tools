@@ -22,7 +22,7 @@
   // roots per tooth (standard counts; shown on every tooth so the vet can see what has to come out)
   const ROOTS = {
     canine: { upper: { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 2, 7: 2, 8: 3, 9: 3, 10: 3 }, lower: { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 2, 7: 2, 8: 2, 9: 2, 10: 2, 11: 1 } },
-    feline: { upper: { 1: 1, 2: 1, 3: 1, 4: 1, 6: 1, 7: 2, 8: 3, 9: 2 }, lower: { 1: 1, 2: 1, 3: 1, 4: 1, 7: 2, 8: 2, 9: 2 } }
+    feline: { upper: { 1: 1, 2: 1, 3: 1, 4: 1, 6: 1, 7: 2, 8: 3, 9: 1 }, lower: { 1: 1, 2: 1, 3: 1, 4: 1, 7: 2, 8: 2, 9: 2 } }
   };
   const SIDE = { 1: 'right', 2: 'left', 3: 'left', 4: 'right' };   // Triadan quadrant -> side of the animal
   // chart layout, left to right as you look at it: upper right | upper left, lower right | lower left
