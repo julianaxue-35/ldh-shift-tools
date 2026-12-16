@@ -657,7 +657,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-16.1';
+const APP_VERSION = '2026-12-16.2';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -952,6 +952,8 @@ function dayTagHtml(a){
   const d = new Date(a.addedDay + 'T00:00:00').toLocaleDateString('en-AU', {day:'numeric', month:'short'});
   return ' <span class="badge" style="background:#fff3d6;color:#8a5000" title="Animals from an earlier day stay on this device until entered or cleared">From ' + d + (on ? ' \u00B7 not shared' : '') + '</span>';
 }
+const GS_PATHWAYS = ['Medically GS, Ok for GS or IP', 'Likely Medically GS, further work up required', 'Medically NSGS, Rescue only or IP adoption only', 'Medically NSGS, Medical Euthanasia Recommended (regardless of IP)'];
+const OLD_PATHWAYS = {suitable:'Suitable for rehoming', 'not-suitable':'Not suitable for rehoming'};   // picked before 2026-12-16
 const REHOMING_OPTIONS = ['Healthy (H)', 'Treatable-Rehabilitatable (TR)', 'Treatable-Manageable (TM)', 'Unhealthy-Untreatable (UU)'];
 function normalizeAnimal(a){
   if(a.rehoming == null) a.rehoming = '';
@@ -4499,11 +4501,8 @@ function examFormHtml(a){
   h += `<details class="exam-section" id="sec-paper" ${a.examSectionsOpen.paper?'open':''}><summary>Paperwork — pathway, rechecks</summary><div class="exam-section-body">`;
   h += `<div class="sechdr">Pathway / Discharge</div>`;
   h += `<div class="pe-field"><div class="lbl">Pathway (choose one)</div>
-    <div class="opts">
-      <button type="button" class="opt-btn ${a.rehomingPathway==='suitable'?'selected':''}" data-rehoming="suitable">Suitable for rehoming</button>
-      <button type="button" class="opt-btn ${a.rehomingPathway==='not-suitable'?'selected abn':''}" data-rehoming="not-suitable">Not suitable for rehoming</button>
-    </div>
-    ${a.rehomingPathway==='not-suitable' ? `<div style="margin-top:8px"><label style="font-size:12px">Reason</label><br><input class="plain" id="fld_notSuitableReason" value="${esc(a.notSuitableReason||'')}" style="width:100%"></div>` : ''}
+    <select class="plain" id="fld_gspathway" style="width:100%"><option value="">-</option>${OLD_PATHWAYS[a.rehomingPathway] ? `<option value="${a.rehomingPathway}" selected>${OLD_PATHWAYS[a.rehomingPathway]} (old choice)</option>` : ''}${GS_PATHWAYS.map(o=>`<option ${a.rehomingPathway===o?'selected':''}>${o}</option>`).join('')}</select>
+    ${/NSGS|not-suitable/.test(a.rehomingPathway) ? `<div style="margin-top:8px"><label style="font-size:12px">Reason (optional)</label><br><input class="plain" id="fld_notSuitableReason" value="${esc(a.notSuitableReason||'')}" style="width:100%"></div>` : ''}
   </div>`;
   h += `<div class="pe-field"><label style="font-size:12px">Paperwork by (usually the surgery nurse on the day)</label><br><input class="plain" id="fld_paperworkBy" value="${esc(a.paperworkBy||'')}" placeholder="Surgery nurse initials" style="width:100%"></div>`;
   // waivers are ticked in the Surgery section only (no duplicate here)
@@ -4779,12 +4778,8 @@ function bindExamForm(a){
     });
   });
 
-  body.querySelectorAll('[data-rehoming]').forEach(btn=>{
-    btn.addEventListener('click', ()=>{
-      a.rehomingPathway = a.rehomingPathway===btn.dataset.rehoming ? '' : btn.dataset.rehoming;
-      saveShift(); openExam(a.id);
-    });
-  });
+  const gsEl = document.getElementById('fld_gspathway');
+  if(gsEl) gsEl.addEventListener('change', ()=>{ a.rehomingPathway = gsEl.value; saveShift(); refreshNote(a); openExam(a.id); });   // re-render: the reason box shows/hides
   body.querySelectorAll('[data-vetchat]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       a.vetChatNeeded = a.vetChatNeeded===btn.dataset.vetchat ? '' : btn.dataset.vetchat;
@@ -5334,6 +5329,7 @@ function assembleNote(a){
   L.push('Pathway (CHOOSE ONE):');
   if(a.rehomingPathway==='suitable') L.push('- Suitable for rehoming');
   else if(a.rehomingPathway==='not-suitable') L.push(`- Not suitable for rehoming (Reason: ${a.notSuitableReason||''})`);
+  else if(a.rehomingPathway) L.push(`- ${a.rehomingPathway}${/NSGS/.test(a.rehomingPathway) && a.notSuitableReason ? ' (Reason: '+a.notSuitableReason+')' : ''}`);
   else L.push('-');
   L.push('');
   L.push(`Waivers required: ${a.waiversRequired==='NO'?'No':'Yes'}`);
@@ -5634,6 +5630,7 @@ function pathwaySummary(a){
   const parts = [];
   if(a.rehomingPathway==='suitable') parts.push('Suitable for rehoming');
   else if(a.rehomingPathway==='not-suitable') parts.push(`Not suitable (${a.notSuitableReason||'reason not given'})`);
+  else if(a.rehomingPathway) parts.push(/NSGS/.test(a.rehomingPathway) && a.notSuitableReason ? `${a.rehomingPathway} (${a.notSuitableReason})` : a.rehomingPathway);
   if(a.pathway) parts.push(a.pathway==='Hold intervention' && a.holdReason ? `Hold intervention (${a.holdReason})` : a.pathway);
   return parts.length ? parts.join(' | ') : '-';
 }
