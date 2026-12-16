@@ -727,7 +727,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-09.1';
+const APP_VERSION = '2026-12-16.1';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -866,7 +866,7 @@ function normalizeAnimal(a){
   ['grade','desc','incisors','molars'].forEach(k=>{ if(a.dental[k]==null) a.dental[k] = (k==='grade' ? '0' : ''); });
   if(!a.heart || typeof a.heart !== 'object') a.heart = {murmur:false, grade:'', gallop:false, free:''};
   if(a.heart.notExamined==null) a.heart.notExamined = false;
-  ['desex','bcs','vhc','testes','pregnant','urogenitalNotes','peSpecies'].forEach(k=>{ if(a[k]==null) a[k]=''; });
+  ['desex','bcs','vhc','testes','pregnant','urogenitalNotes','peSpecies','rehoming'].forEach(k=>{ if(a[k]==null) a[k]=''; });
   if(typeof a.examination === 'string' && a.examination.trim() && !a.exam.free) a.exam.free = a.examination;
   ['demeanour','eating','urinating','defecating','free'].forEach(k=>{ if(a.exam[k]==null) a.exam[k]=''; });
   if(!Array.isArray(a.assessment)) a.assessment = [];
@@ -1261,6 +1261,7 @@ function splitAssessmentLines(text){
   }
   return merged.map(l=>l.trim()).filter(Boolean);
 }
+const REHOMING_OPTIONS = ['Healthy (H)', 'Treatable-Rehabilitatable (TR)', 'Treatable-Manageable (TM)', 'Unhealthy-Untreatable (UU)'];
 /* Vet sign-off initials (e.g. "ADL") appear as a short standalone token,
    usually the very last line of the note, after the Plan text — drop them
    rather than carrying them into the Plan field. */
@@ -1904,7 +1905,7 @@ function makeAnimal(r){
     peNotes: {},
     dental: {grade:'0', desc:''},
     heart: {murmur:false, grade:'', gallop:false, free:''},
-    bcs: '', vhc: '',
+    bcs: '', vhc: '', rehoming: '',
     testes: '', pregnant: '',
     visualOnly: false
   };
@@ -2544,11 +2545,10 @@ function examination28DayHtml(a){
   }
   h += `</div>`;
 
-  h += `<div class="pe-field"><div class="lbl">BCS / VHC</div>
-    <div class="two-col">
-      <div><input class="plain" id="fld_bcs" style="width:100%" value="${esc(a.bcs)}" placeholder="BCS /5"></div>
-      <div><input class="plain" id="fld_vhc" style="width:100%" value="${esc(a.vhc)}" placeholder="VHC /6"></div>
-    </div></div>
+  h += `<div class="pe-field"><div class="lbl">BCS</div>
+      <input class="plain" id="fld_bcs" style="width:100%" value="${esc(a.bcs)}" placeholder="BCS /5"></div>
+  <div class="pe-field"><div class="lbl">Rehoming category</div>
+    <select class="plain" id="fld_rehoming" style="width:100%"><option value="">-</option>${REHOMING_OPTIONS.map(o=>`<option ${a.rehoming===o?'selected':''}>${o}</option>`).join('')}</select></div>
   </div>`;
   return h;
 }
@@ -2630,9 +2630,10 @@ function examinationPeHtml(a){
     else h += `<div class="opts"><button type="button" class="opt-btn ${a.pregnant==='NO'?'selected':''}" data-pregnant="NO">Not pregnant</button><button type="button" class="opt-btn ${a.pregnant==='YES'?'selected abn':''}" data-pregnant="YES">Pregnant</button></div>
       <textarea class="free-input" id="fld_urogenitalNotes" placeholder="e.g. in season, discharge from vulva...">${esc(a.urogenitalNotes||'')}</textarea>`;
   } else h += `<div style="font-size:12px;color:var(--ink-soft);font-style:italic">Select Sex above to record urogenital exam.</div>`;
-  h += `</div><div class="pe-field"><div class="lbl">BCS / VHC</div><div class="two-col">
-    <div><input class="plain" id="fld_bcs" style="width:100%" value="${esc(a.bcs)}" placeholder="BCS /5"></div>
-    <div><input class="plain" id="fld_vhc" style="width:100%" value="${esc(a.vhc)}" placeholder="VHC /6"></div></div></div>`;
+  h += `</div><div class="pe-field"><div class="lbl">BCS</div>
+    <input class="plain" id="fld_bcs" style="width:100%" value="${esc(a.bcs)}" placeholder="BCS /5"></div>
+  <div class="pe-field"><div class="lbl">Rehoming category</div>
+    <select class="plain" id="fld_rehoming" style="width:100%"><option value="">-</option>${REHOMING_OPTIONS.map(o=>`<option ${a.rehoming===o?'selected':''}>${o}</option>`).join('')}</select></div>`;
   return h;
 }
 function peExamText(a){
@@ -2666,7 +2667,8 @@ function peExamText(a){
     const note = (a.peNotes[f.key]||'').trim();
     L.push(`${f.label}: ${fieldNE ? 'Not able to examine'+(note?' — '+note:'') : (isNsf ? 'NSF' : (note || '(not recorded)'))}`);
   });
-  L.push(`BCS: ${a.bcs||'-'}/5    VHC: ${a.vhc||'-'}/6`);
+  L.push(`BCS: ${a.bcs||'-'}/5`);
+    L.push(`Rehoming category: ${a.rehoming||'-'}`);
   if(a.sex==='M') L.push(`Testes: ${a.desex==='DESEXED' ? 'Desexed' : (a.testes||'-')}`);
   else if(a.sex==='F') L.push(`Urogenital: ${a.desex==='DESEXED' ? 'Clean and dry vulva' : `Pregnant: ${a.pregnant||'-'}${a.urogenitalNotes && a.urogenitalNotes.trim() ? ' — '+a.urogenitalNotes.trim() : ''}`}`);
   return L.join('\n');
@@ -2680,7 +2682,7 @@ function bindPeExamForm(a){
   live(document.getElementById('heart_free'), v=>{ a.heart.free = v; });
   live(document.getElementById('fld_urogenitalNotes'), v=>{ a.urogenitalNotes = v; });
   live(document.getElementById('fld_bcs'), v=>{ a.bcs = v; });
-  live(document.getElementById('fld_vhc'), v=>{ a.vhc = v; });
+  live(document.getElementById('fld_rehoming'), v=>{ a.rehoming = v; });
   body.querySelectorAll('[data-noteskey]').forEach(el=>live(el, v=>{ a.peNotes[el.dataset.noteskey] = v; }));
   body.querySelectorAll('[data-dentalgrade]').forEach(b=>b.addEventListener('click', ()=>{ a.dental.grade = b.dataset.dentalgrade; redo(); }));
   body.querySelectorAll('[data-dentalpart]').forEach(b=>b.addEventListener('click', ()=>{ const k=b.dataset.dentalpart, v=b.dataset.val; a.dental[k] = a.dental[k]===v ? '' : v; redo(); }));
@@ -2770,11 +2772,8 @@ function bind28DayExamForm(a){
     bcsEl.addEventListener('input', ()=>{ a.bcs = bcsEl.value; refreshNote(a); });
     bcsEl.addEventListener('change', ()=>{ a.bcs = bcsEl.value; refreshNote(a); saveShift(); });
   }
-  const vhcEl = document.getElementById('fld_vhc');
-  if(vhcEl){
-    vhcEl.addEventListener('input', ()=>{ a.vhc = vhcEl.value; refreshNote(a); });
-    vhcEl.addEventListener('change', ()=>{ a.vhc = vhcEl.value; refreshNote(a); saveShift(); });
-  }
+  const rehomingEl = document.getElementById('fld_rehoming');
+  if(rehomingEl) rehomingEl.addEventListener('change', ()=>{ a.rehoming = rehomingEl.value; refreshNote(a); saveShift(); });
 }
 function speciesSelectHtml(a){
   return `<select class="plain" id="fld_species" style="width:100%">
@@ -3205,7 +3204,8 @@ function assembleNote(a){
     });
     if(a.sex==='M') L.push(`Testes: ${a.desex==='DESEXED' ? 'Desexed' : (a.testes||'-')}`);
     else if(a.sex==='F') L.push(`Pregnant: ${a.pregnant||'-'}`);
-    L.push(`BCS: ${a.bcs||'-'}    VHC: ${a.vhc||'-'}`);
+    L.push(`BCS: ${a.bcs||'-'}`);
+  L.push(`Rehoming category: ${a.rehoming||'-'}`);
   } else {
     const examParts = [];
     if(a.exam.demeanour) examParts.push(a.exam.demeanour);

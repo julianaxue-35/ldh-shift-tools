@@ -506,7 +506,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-09.2';
+const APP_VERSION = '2026-12-16.1';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -1285,7 +1285,15 @@ function nurseOf(a){ return !a || !a.nurseBy ? nurseInitEl.value : (a.nurseBy ==
 function stampNewAuthors(list){
   (list||[]).forEach(a=>{ if(!a.vetBy && vetInitEl.value.trim()) a.vetBy = vetInitEl.value.trim(); if(!a.nurseBy && nurseInitEl.value.trim()) a.nurseBy = nurseInitEl.value.trim(); });
 }
+/* 2026-12-16: rehoming category replaces the VHC box. The vet picks; age does not limit it. */
+const REHOMING_OPTIONS = ['Healthy (H)', 'Treatable-Rehabilitatable (TR)', 'Treatable-Manageable (TM)', 'Unhealthy-Untreatable (UU)'];
+function rehomingFieldHtml(a, id){
+  return `<div class="pe-field"><div class="lbl">Rehoming category</div>
+    <select class="plain" id="${id}" style="width:100%"><option value="">-</option>${REHOMING_OPTIONS.map(o=>`<option ${a.rehoming===o?'selected':''}>${o}</option>`).join('')}</select></div>`;
+}
 function normalizeAnimal(a){
+  if(a.rehoming == null) a.rehoming = '';
+  if(a.pathway === 'Medically NSGS, Medical euthanasia recommended') a.pathway = 'Medically NSGS, Medical Euthanasia Recommended (regardless of IP)';
   stampAuthor(a);
   if(a.checklist==null) a.checklist = '';
   if(!a.kc) a.kc = {};
@@ -1679,11 +1687,8 @@ function examination28DayHtml(a){
     h += `<div style="font-size:12px;color:var(--ink-soft);font-style:italic">Select Sex above to record urogenital exam.</div>`;
   }
   h += `</div>`;
-  h += `<div class="pe-field"><div class="lbl">BCS / VHC</div>
-    <div class="two-col">
-      <div><input class="plain" id="fld_bcs28" style="width:100%" value="${esc(a.bcs)}" placeholder="BCS /5"></div>
-      <div><input class="plain" id="fld_vhc28" style="width:100%" value="${esc(a.vhc)}" placeholder="VHC /6"></div>
-    </div></div></div>`;
+  h += `<div class="pe-field"><div class="lbl">BCS</div>
+      <input class="plain" id="fld_bcs28" style="width:100%" value="${esc(a.bcs)}" placeholder="BCS /5"></div></div>`;
   return h;
 }
 function examFormHtml28(a){
@@ -1718,6 +1723,7 @@ function examFormHtml28(a){
     </div></div>`;
   h += `<div class="pe-field"><div class="lbl">Plan</div>
     <textarea class="free-input" id="fld_plan28">${esc(a.plan28||'')}</textarea></div>`;
+  h += rehomingFieldHtml(a, 'fld_rehoming28');
   h += `<div class="pe-field"><div class="lbl">Pathway — for admin to update status</div>${a.status||a.subStatus?`<div style="font-size:12px;color:var(--ink-soft);margin-bottom:4px">Current ShelterMate status: <b>${esc(a.status||'-')}</b> / substatus <b>${esc(a.subStatus||'-')}</b></div>`:''}
     <select class="plain" id="fld_pathway28" style="width:100%">
       <option value="">-</option>
@@ -1813,7 +1819,8 @@ function bindExamForm28(a){
     btn.addEventListener('click', ()=>{ a.pregnant = btn.dataset.pregnant; saveShift(); openExam(a.id); });
   });
   bindText('fld_bcs28', v=>{ a.bcs = v; });
-  bindText('fld_vhc28', v=>{ a.vhc = v; });
+  const reEl = document.getElementById('fld_rehoming28');
+  if(reEl) reEl.addEventListener('change', ()=>{ a.rehoming = reEl.value; refreshNote(a); saveShift(); });
   const regChartBtn = body.querySelector('[data-regchart]');
   if(regChartBtn) regChartBtn.addEventListener('click', ()=>{
     const parsed = MedChart.parseMedPlan(a.treat28||'');
@@ -1867,7 +1874,7 @@ function assembleNote28(a){
   });
   if(a.sex==='M') L.push(`Testes: ${a.desex==='DESEXED' ? 'Desexed' : (a.testes||'-')}`);
   else if(a.sex==='F') L.push(`Pregnant: ${a.pregnant||'-'}`);
-  L.push(`BCS: ${a.bcs||'-'}    VHC: ${a.vhc||'-'}`);
+  L.push(`BCS: ${a.bcs||'-'}`);
   L.push('');
   L.push('Assessment:');
   L.push(a.assess28 && a.assess28.trim() ? reflowFreeText(a.assess28.trim()) : '-');
@@ -1877,6 +1884,7 @@ function assembleNote28(a){
   L.push('');
   L.push('Pathway / Plan / Waivers:');
   const planLines = [];
+  planLines.push(`Rehoming category: ${a.rehoming||'-'}`);
   if(a.pathway) planLines.push(`Pathway: ${a.pathway}`);
   if(a.plan28 && a.plan28.trim()) planLines.push(reflowFreeText(a.plan28.trim()));
   L.push(planLines.length ? planLines.join('\n') : '-');
@@ -2260,7 +2268,7 @@ function makeAnimal(r){
     dental: {grade:'0', desc:'', incisors:'', molars:''}, // incisors/molars (''|'N'|'ABN'|'NE') are used for exotics instead of grade
     heart: {murmur:false, grade:'', gallop:false, free:'', notExamined:false},
     microchip: '',
-    bcs:'', vhc:'',
+    bcs:'', vhc:'', rehoming:'',
     uvLamp:'', fivTest:'', fivResult:'',
     testes:'', pregnant:'', urogenitalNotes:'',
     approxAge: r.ageYears||'',
@@ -2990,11 +2998,8 @@ function examFormHtml(a){
       </div>`;
   }
 
-  h += `<div class="pe-field"><div class="lbl">BCS / VHC</div>
-    <div class="two-col">
-      <div><input class="plain" id="fld_bcs" style="width:100%" value="${esc(a.bcs)}" placeholder="BCS /5"></div>
-      <div><input class="plain" id="fld_vhc" style="width:100%" value="${esc(a.vhc)}" placeholder="VHC /6"></div>
-    </div></div>`;
+  h += `<div class="pe-field"><div class="lbl">BCS</div>
+      <input class="plain" id="fld_bcs" style="width:100%" value="${esc(a.bcs)}" placeholder="BCS /5"></div>`;
 
   const problems = computeProblemList(a);
   h += `<div class="pe-field" style="border-top:2px solid var(--line);padding-top:14px">
@@ -3025,13 +3030,14 @@ function examFormHtml(a){
   }
   h += `</div>`;
 
+  h += rehomingFieldHtml(a, 'fld_rehoming');
   h += `<div class="pe-field"><div class="lbl">Pathway</div>${a.status||a.subStatus?`<div style="font-size:12px;color:var(--ink-soft);margin-bottom:4px">Current ShelterMate status: <b>${esc(a.status||'-')}</b> / substatus <b>${esc(a.subStatus||'-')}</b></div>`:''}
     <select class="plain" id="fld_pathway" style="width:100%">
       <option value="">-</option>
       <option ${a.pathway.startsWith('Medically GS, Ok')?'selected':''}>Medically GS, Ok for GS or IP</option>
       <option ${a.pathway.startsWith('Likely')?'selected':''}>Likely Medically GS, further work up required</option>
       <option ${a.pathway.startsWith('Medically NSGS, Rescue')?'selected':''}>Medically NSGS, Rescue only or IP adoption only</option>
-      <option ${a.pathway.startsWith('Medically NSGS, Medical')?'selected':''}>Medically NSGS, Medical euthanasia recommended</option>
+      <option ${a.pathway.startsWith('Medically NSGS, Medical')?'selected':''}>Medically NSGS, Medical Euthanasia Recommended (regardless of IP)</option>
     </select></div>`;
 
   h += `<div class="pe-field"><div class="lbl">Next step in pathway</div>
@@ -3399,7 +3405,7 @@ function bindExamForm(a){
   if(a.template==='28day'){ bindExamForm28(a); return; }
   const body = document.getElementById('examBody');
   const map = {
-    vhc:'fld_vhc',
+    rehoming:'fld_rehoming',
     pathway:'fld_pathway',
     treatments:'fld_treatments',chillRequired:'fld_chill',
     bloodworkType:'fld_bwtype'};
@@ -4091,7 +4097,6 @@ function assembleNote(a){
     L.push(`FIV test required: ${a.fivTest||'-'}`);
     L.push(`FIV result: ${a.fivTest==='NO' ? 'N/A (not required)' : (a.fivResult||'-')}`);
   }
-  L.push(`VHC: ${a.vhc||'-'}/6`);
   if(a.sex==='M') L.push(`Testes: ${a.desex==='DESEXED' ? 'Desexed' : (a.testes||'-')}`);
   else if(a.sex==='F') L.push(`Urogenital: ${a.desex==='DESEXED' ? 'Clean and dry vulva' : `Pregnant: ${a.pregnant||'-'}${a.urogenitalNotes && a.urogenitalNotes.trim() ? ' — '+a.urogenitalNotes.trim() : ''}`}`);
   L.push('');
@@ -4105,6 +4110,7 @@ function assembleNote(a){
   if(a.assessmentNotes && a.assessmentNotes.trim() && !(a.customProblems && a.customProblems.length)) L.push(`Additional notes: ${a.assessmentNotes.trim()}`);
   L.push(`Plan: ${a.medPlan && a.medPlan.trim() ? a.medPlan.trim() : '-'}`);
   L.push('');
+  L.push(`REHOMING CATEGORY: ${a.rehoming||'-'}`);
   L.push(`PATHWAY: ${a.pathway||'-'}`);
   const waiverLabels = allWaiverLabels(a);
   L.push(`WAIVERS REQUIRED: ${a.waiversRequired==='NO'?'No':'Yes'}`);
