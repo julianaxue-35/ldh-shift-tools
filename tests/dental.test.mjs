@@ -25,6 +25,8 @@ test('root counts', () => {
   assert.equal(D.toothInfo('canine', 104).roots, 1);
   assert.equal(D.toothInfo('canine', 407).roots, 2);
   assert.equal(D.toothInfo('feline', 108).roots, 3);
+  assert.equal(D.toothInfo('feline', 109).roots, 1);
+  assert.equal(D.toothInfo('feline', 209).roots, 1);
   assert.equal(D.toothInfo('feline', 105), null);
   assert.equal(D.toothInfo('canine', 408).name, 'Mandibular right fourth premolar');
 });
