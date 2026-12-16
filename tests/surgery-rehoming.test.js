@@ -20,6 +20,21 @@ const t = require('./check')('surgery-rehoming');
   });
   t.ok(r.options === 5 && r.chosen === 'Unhealthy-Untreatable (UU)' && !r.vhc, 'the health check has the category dropdown and no VHC');
   t.ok(/Rehoming category: Unhealthy-Untreatable \(UU\)/.test(r.note) && !/VHC/.test(r.note), 'the surgery note shows it');
+  const gs = await page.evaluate(() => {
+    const a = normalizeAnimal({ id: 'y', animalId: 'A2', species: 'cat', rehomingPathway: 'Medically NSGS, Rescue only or IP adoption only' });
+    const old = normalizeAnimal({ id: 'z', animalId: 'A3', species: 'cat', rehomingPathway: 'suitable' });
+    return { note: assembleNote(a), old: assembleNote(old), summary: pathwaySummary(a) };
+  });
+  t.ok(/Pathway \(CHOOSE ONE\):\n- Medically NSGS, Rescue only/.test(gs.note) && /Rescue only/.test(gs.summary), 'one of the four pathways reaches the note and Excel');
+  t.ok(/- Suitable for rehoming/.test(gs.old), 'a choice saved before the change still prints');
+
+  await page.goto('file://' + path.resolve(__dirname, '../sick-injured.html'));
+  await page.waitForTimeout(500);
+  const si = await page.evaluate(() => ['examination28DayHtml', 'examinationPeHtml'].map(fn => {
+    const d = document.createElement('div'); d.innerHTML = window[fn](normalizeAnimal({ id: 'x', species: 'cat' }));
+    return d.querySelector('#fld_gspathway') ? d.querySelector('#fld_gspathway').options.length : 0;
+  }));
+  t.ok(si.join() === '5,5', 'both Sick & Injured forms have the four pathways');
   t.ok(errors.length === 0, 'no page errors: ' + errors.join(' | '));
   await browser.close(); t.done();
 })();

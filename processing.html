@@ -506,7 +506,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-16.1';
+const APP_VERSION = '2026-12-16.2';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -1286,6 +1286,7 @@ function stampNewAuthors(list){
   (list||[]).forEach(a=>{ if(!a.vetBy && vetInitEl.value.trim()) a.vetBy = vetInitEl.value.trim(); if(!a.nurseBy && nurseInitEl.value.trim()) a.nurseBy = nurseInitEl.value.trim(); });
 }
 /* 2026-12-16: rehoming category replaces the VHC box. The vet picks; age does not limit it. */
+const GS_PATHWAYS = ['Medically GS, Ok for GS or IP', 'Likely Medically GS, further work up required', 'Medically NSGS, Rescue only or IP adoption only', 'Medically NSGS, Medical Euthanasia Recommended (regardless of IP)'];
 const REHOMING_OPTIONS = ['Healthy (H)', 'Treatable-Rehabilitatable (TR)', 'Treatable-Manageable (TM)', 'Unhealthy-Untreatable (UU)'];
 function rehomingFieldHtml(a, id){
   return `<div class="pe-field"><div class="lbl">Rehoming category</div>
@@ -1293,6 +1294,7 @@ function rehomingFieldHtml(a, id){
 }
 function normalizeAnimal(a){
   if(a.rehoming == null) a.rehoming = '';
+  if(a.gsPathway == null) a.gsPathway = '';
   if(a.pathway === 'Medically NSGS, Medical euthanasia recommended') a.pathway = 'Medically NSGS, Medical Euthanasia Recommended (regardless of IP)';
   stampAuthor(a);
   if(a.checklist==null) a.checklist = '';
@@ -1724,6 +1726,8 @@ function examFormHtml28(a){
   h += `<div class="pe-field"><div class="lbl">Plan</div>
     <textarea class="free-input" id="fld_plan28">${esc(a.plan28||'')}</textarea></div>`;
   h += rehomingFieldHtml(a, 'fld_rehoming28');
+  h += `<div class="pe-field"><div class="lbl">Pathway (choose one)</div>
+    <select class="plain" id="fld_gspathway28" style="width:100%"><option value="">-</option>${GS_PATHWAYS.map(o=>`<option ${a.gsPathway===o?'selected':''}>${o}</option>`).join('')}</select></div>`;
   h += `<div class="pe-field"><div class="lbl">Pathway — for admin to update status</div>${a.status||a.subStatus?`<div style="font-size:12px;color:var(--ink-soft);margin-bottom:4px">Current ShelterMate status: <b>${esc(a.status||'-')}</b> / substatus <b>${esc(a.subStatus||'-')}</b></div>`:''}
     <select class="plain" id="fld_pathway28" style="width:100%">
       <option value="">-</option>
@@ -1821,6 +1825,8 @@ function bindExamForm28(a){
   bindText('fld_bcs28', v=>{ a.bcs = v; });
   const reEl = document.getElementById('fld_rehoming28');
   if(reEl) reEl.addEventListener('change', ()=>{ a.rehoming = reEl.value; refreshNote(a); saveShift(); });
+  const gsEl = document.getElementById('fld_gspathway28');
+  if(gsEl) gsEl.addEventListener('change', ()=>{ a.gsPathway = gsEl.value; refreshNote(a); saveShift(); });
   const regChartBtn = body.querySelector('[data-regchart]');
   if(regChartBtn) regChartBtn.addEventListener('click', ()=>{
     const parsed = MedChart.parseMedPlan(a.treat28||'');
@@ -1885,6 +1891,7 @@ function assembleNote28(a){
   L.push('Pathway / Plan / Waivers:');
   const planLines = [];
   planLines.push(`Rehoming category: ${a.rehoming||'-'}`);
+  planLines.push(`Pathway (CHOOSE ONE):\n- ${a.gsPathway||''}`);
   if(a.pathway) planLines.push(`Pathway: ${a.pathway}`);
   if(a.plan28 && a.plan28.trim()) planLines.push(reflowFreeText(a.plan28.trim()));
   L.push(planLines.length ? planLines.join('\n') : '-');
@@ -2268,7 +2275,7 @@ function makeAnimal(r){
     dental: {grade:'0', desc:'', incisors:'', molars:''}, // incisors/molars (''|'N'|'ABN'|'NE') are used for exotics instead of grade
     heart: {murmur:false, grade:'', gallop:false, free:'', notExamined:false},
     microchip: '',
-    bcs:'', vhc:'', rehoming:'',
+    bcs:'', vhc:'', rehoming:'', gsPathway:'',
     uvLamp:'', fivTest:'', fivResult:'',
     testes:'', pregnant:'', urogenitalNotes:'',
     approxAge: r.ageYears||'',

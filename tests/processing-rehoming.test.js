@@ -24,6 +24,10 @@ const t = require('./check')('processing-rehoming');
     await page.selectOption(sel, 'Healthy (H)');
     let note = await page.evaluate(() => assembleNote(state.animals[0]));
     t.ok(/rehoming category: Healthy \(H\)/i.test(note) && !/VHC/.test(note), name + ': note shows the category and no VHC');
+    if (template) {
+      await page.selectOption('#fld_gspathway28', 'Medically GS, Ok for GS or IP');
+      t.ok(/Pathway \(CHOOSE ONE\):\n- Medically GS, Ok/.test(await page.evaluate(() => assembleNote(state.animals[0]))), name + ': the pathway is in the note');
+    }
     await page.evaluate(() => { state.animals[0].approxAge = '6 weeks'; openExam('x'); });
     t.ok(await page.locator(sel + ' option:disabled').count() === 0 && await page.inputValue(sel) === 'Healthy (H)', name + ': age does not limit the choice');
   }
