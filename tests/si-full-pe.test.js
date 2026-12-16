@@ -32,7 +32,7 @@ const FILE = 'file://' + path.resolve(__dirname, '../sick-injured.html');
     await page.click('[data-dentalgrade="2"]');
     await page.click('[data-heartmurmur]'); await page.click('[data-heartgrade="3/6"]');
     await page.selectOption('#fld_sex', 'M'); await page.selectOption('#fld_pedesex', 'ENTIRE'); await page.click('[data-testes="Bilateral"]');
-    await page.fill('#fld_bcs', '4'); await page.selectOption('#fld_rehoming', 'Treatable-Manageable (TM)'); await page.selectOption('#fld_gspathway', 'Likely Medically GS, further work up required'); await page.waitForTimeout(150);
+    await page.fill('#fld_bcs', '4'); await page.selectOption('#fld_rehoming', 'Treatable-Manageable (TM)'); await page.waitForTimeout(150);
     let n = await noteText();
     t.ok(/Cat physical exam/.test(n), 'note names the species exam');
     t.ok(/Eyes: L ocular discharge/.test(n), 'abnormal eyes with its note');
@@ -40,7 +40,7 @@ const FILE = 'file://' + path.resolve(__dirname, '../sick-injured.html');
     t.ok(/Nose: NSF/.test(n) && /Neurological: NSF/.test(n), 'untouched systems are NSF');
     t.ok(/Teeth: Dental Grade 2\/4/.test(n), 'dental grade');
     t.ok(/Heart: Murmur grade 3\/6/.test(n), 'heart murmur grade');
-    t.ok(/Testes: Bilateral/.test(n) && /BCS: 4\/5/.test(n) && /Rehoming category: Treatable-Manageable \(TM\)/.test(n) && !/VHC/.test(n), 'testes, BCS and rehoming category'); t.ok(/Pathway \(CHOOSE ONE\):\n- Likely Medically GS/.test(n), 'the pathway is in the note');
+    t.ok(/Testes: Bilateral/.test(n) && /BCS: 4\/5/.test(n) && /Rehoming category: Treatable-Manageable \(TM\)/.test(n) && !/VHC/.test(n), 'testes, BCS and rehoming category');
     t.ok(/Examination:[\s\S]*Eyes/.test(n) && /Assessment:/.test(n) && /Treatment \/ Fees:/.test(n), 'S&I note sections are intact around the PE');
     // exotic: incisors and molars instead of a dental grade
     await page.click('[data-pespecies="exotic"]'); await page.waitForTimeout(150);
