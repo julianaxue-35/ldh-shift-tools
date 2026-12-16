@@ -657,7 +657,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-09.2';
+const APP_VERSION = '2026-12-16.1';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -952,7 +952,9 @@ function dayTagHtml(a){
   const d = new Date(a.addedDay + 'T00:00:00').toLocaleDateString('en-AU', {day:'numeric', month:'short'});
   return ' <span class="badge" style="background:#fff3d6;color:#8a5000" title="Animals from an earlier day stay on this device until entered or cleared">From ' + d + (on ? ' \u00B7 not shared' : '') + '</span>';
 }
+const REHOMING_OPTIONS = ['Healthy (H)', 'Treatable-Rehabilitatable (TR)', 'Treatable-Manageable (TM)', 'Unhealthy-Untreatable (UU)'];
 function normalizeAnimal(a){
+  if(a.rehoming == null) a.rehoming = '';
   stampAuthor(a);
   const defaults = {
     animalId:'', species:'', weight:'', postWeight:'', sex:'', age:'', ageUnit:'years', location:'', cpr:'', scp:false, zmdMlOv:'', zmdSnapMl:'', premixMlOv:'', mmmMethOv:'', mmmMidaOv:'', mmmMedetOv:'', rabMedOv:'', rabKetOv:'', rabBupOv:'', exoOv_meth:'', exoOv_mida:'', exoOv_med:'', exoOv_ket:'', exoOv_bup:'', rabIncisors:'', rabIncisorsTxt:'', rabMolars:'', rabMolarsTxt:'',
@@ -968,7 +970,7 @@ function normalizeAnimal(a){
     hcTreatments:'wormer',
     hcNextStep:'Physical exam at surgery',
     hcProcedures:'Determine at surgery',
-    hcVhc:'',
+    hcVhc:'', rehoming:'',
     hcNsf:{eyes:true, nose:true, ears:true, skin:true, lungs:true, abdomen:true, ortho:true, neuro:true},
     hcNotes:{}, hcDental:{grade:'0', desc:''},
     waiversRequired:'', waiversSelected:[],
@@ -4008,8 +4010,8 @@ function healthCheckHtml(a){
       <div style="margin-top:8px"><label style="font-size:12px">Treatments</label><br><input class="plain" id="fld_hcTreatments" value="${esc(a.hcTreatments||'')}" style="width:100%"></div>
       <div style="margin-top:8px"><label style="font-size:12px">Next step in pathway</label><br><input class="plain" id="fld_hcNextStep" value="${esc(a.hcNextStep||'')}" style="width:100%"></div>
       <div style="margin-top:8px"><label style="font-size:12px">Procedures required</label><br><input class="plain" id="fld_hcProcedures" value="${esc(a.hcProcedures||'')}" style="width:100%"></div>
-      <div style="margin-top:8px"><label style="font-size:12px">VHC</label><br>
-        <select class="plain" id="fld_hcVhc" style="width:100%"><option value="">-</option>${['1','2','3','4','5','6'].map(v=>`<option value="${v}" ${a.hcVhc===v?'selected':''}>${v}</option>`).join('')}</select></div>
+      <div style="margin-top:8px"><label style="font-size:12px">Rehoming category</label><br>
+        <select class="plain" id="fld_rehoming" style="width:100%"><option value="">-</option>${REHOMING_OPTIONS.map(o=>`<option ${a.rehoming===o?'selected':''}>${o}</option>`).join('')}</select></div>
       <p style="font-size:11px;color:var(--ink-soft);margin-top:8px">Gender: as recorded above (${esc(a.sex||'not yet set')}). Vet/nurse: taken from the top of the page.</p>
     </div>`;
   return h;
@@ -4621,7 +4623,7 @@ function bindExamForm(a){
   bindChange('fld_hcBehaviour','hcBehaviour'); bindChange('fld_hcDesexKnown','hcDesexKnown');
   bindChange('fld_hcWaivers','hcWaivers');
   bindChange('fld_hcTreatments','hcTreatments'); bindChange('fld_hcNextStep','hcNextStep'); bindChange('fld_hcProcedures','hcProcedures');
-  bindChange('fld_hcVhc','hcVhc');
+  bindChange('fld_rehoming','rehoming');
   body.querySelectorAll('[data-hcnsfkey]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       const key = btn.dataset.hcnsfkey;
@@ -5263,7 +5265,7 @@ function assembleNote(a){
     L.push('');
     L.push(`Next step in pathway: ${a.hcNextStep||'-'}`);
     L.push(`Procedures required: ${a.hcProcedures||'-'}`);
-    L.push(`VHC: ${a.hcVhc||'-'}`);
+    L.push(`Rehoming category: ${a.rehoming||'-'}`);
     L.push('');
     L.push(`Vet/nurse: ${vetOf(a)||'-'} / ${nurseOf(a)||'-'}`);
   }

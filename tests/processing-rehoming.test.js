@@ -1,4 +1,4 @@
-// Processing: rehoming category replaces VHC; nothing under 8 weeks can be Healthy.
+// Processing: rehoming category replaces VHC; the vet picks, whatever the age.
 const { chromium } = require('playwright');
 const path = require('path');
 const t = require('./check')('processing-rehoming');
@@ -13,9 +13,6 @@ const t = require('./check')('processing-rehoming');
   await page.goto('file://' + path.resolve(__dirname, '../processing.html'));
   await page.waitForTimeout(500);
 
-  const ages = await page.evaluate(() => ['0.13', '0.14', '0.15', '2', '6 weeks', '8 weeks', '<8 weeks', '2 months', '5 days', '1 year', 'Young Adult', ''].map(x => isUnder8Weeks({ approxAge: x, kc: {} })));
-  t.ok(ages.join() === 'true,true,false,false,true,false,true,false,true,false,false,false', 'under 8 weeks from typed ages: ' + ages);
-
   for (const template of ['', '28day']) {
     const name = template || 'standard', sel = template ? '#fld_rehoming28' : '#fld_rehoming';
     await page.evaluate((template) => {
@@ -28,10 +25,7 @@ const t = require('./check')('processing-rehoming');
     let note = await page.evaluate(() => assembleNote(state.animals[0]));
     t.ok(/rehoming category: Healthy \(H\)/i.test(note) && !/VHC/.test(note), name + ': note shows the category and no VHC');
     await page.evaluate(() => { state.animals[0].approxAge = '6 weeks'; openExam('x'); });
-    note = await page.evaluate(() => assembleNote(state.animals[0]));
-    t.ok(/rehoming category: -/i.test(note) && await page.locator(sel + ' option:disabled').count() === 1, name + ': under 8 weeks cannot be Healthy');
-    await page.selectOption(sel, 'Treatable-Manageable (TM)');
-    t.ok(/rehoming category: Treatable-Manageable \(TM\)/i.test(await page.evaluate(() => assembleNote(state.animals[0]))), name + ': the other categories still work under 8 weeks');
+    t.ok(await page.locator(sel + ' option:disabled').count() === 0 && await page.inputValue(sel) === 'Healthy (H)', name + ': age does not limit the choice');
   }
   t.ok(await page.evaluate(() => normalizeAnimal({ pathway: 'Medically NSGS, Medical euthanasia recommended' }).pathway) === 'Medically NSGS, Medical Euthanasia Recommended (regardless of IP)', 'a saved old pathway takes the new wording');
   t.ok(errors.length === 0, 'no page errors: ' + errors.join(' | '));
