@@ -32,9 +32,9 @@ const t = require('./check')('surgery-rehoming');
   await page.waitForTimeout(500);
   const si = await page.evaluate(() => ['examination28DayHtml', 'examinationPeHtml'].map(fn => {
     const d = document.createElement('div'); d.innerHTML = window[fn](normalizeAnimal({ id: 'x', species: 'cat' }));
-    return d.querySelector('#fld_gspathway') ? d.querySelector('#fld_gspathway').options.length : 0;
+    return !!d.querySelector('#fld_rehoming') && !d.querySelector('#fld_gspathway');
   }));
-  t.ok(si.join() === '5,5', 'both Sick & Injured forms have the four pathways');
+  t.ok(si.join() === 'true,true', 'Sick & Injured has the rehoming category and no pathway choice');
   t.ok(errors.length === 0, 'no page errors: ' + errors.join(' | '));
   await browser.close(); t.done();
 })();
