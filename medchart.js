@@ -334,9 +334,44 @@
   // line she typed. Our own earlier "(recheck d/m)" is dropped and recomputed each time, so changing "7 days" to "10 days"
   // moves the date; a line where she wrote her own review / recheck / until date is left alone.
   var RECHECK_MARK_RE = /\s*\(recheck \d{1,2}\/\d{1,2}\)\s*$/;
-  function annotateRecheck(text, baseDate, startOption) {
+  // 2026-12-21: a course carried over from an earlier consult is not a new course. A line unchanged from `earlier` (the
+  // last consult's text) keeps the date it already had (or stays undated) instead of being dated again from today.
+  function sameCourseKey(line) {
+    return String(line).replace(/\(recheck \d{1,2}\/\d{1,2}\)/gi, ' ').replace(/\(\s*[\d.]+\s*mg\/kg\s*\)/gi, ' ')
+      .replace(/\s+/g, ' ').replace(/^[\s\-•*]+|[\s.,;]+$/g, '').toLowerCase();
+  }
+  function earlierLine(line, earlier) {
+    var key = sameCourseKey(line), found = null;
+    if (!key) return null;
+    String(earlier || '').split('\n').some(function (l) {
+      if (sameCourseKey(l) !== key) return false;
+      if (found === null || /\(recheck /i.test(l)) found = l;
+      return /\(recheck /i.test(l);
+    });
+    return found;
+  }
+  // Days still to give so a carried-over course ends on its original date; null when the line isn't carried over, has no
+  // date, or the date has arrived.
+  function carriedDays(line, earlier, baseDate, startOption) {
+    var old = earlierLine(line, earlier);
+    var m = old && /(?:\(recheck |\breview due )(\d{1,2})\/(\d{1,2})/i.exec(old);
+    if (!m) return null;
+    var start = new Date(baseDate || Date.now());
+    start.setHours(12, 0, 0, 0);
+    var due = new Date(start.getFullYear(), parseInt(m[2], 10) - 1, parseInt(m[1], 10), 12);
+    if (due.getTime() < start.getTime() - 180 * 86400000) due.setFullYear(due.getFullYear() + 1);
+    start.setDate(start.getDate() + (startOption === 'today' ? 0 : 1));
+    var days = Math.round((due - start) / 86400000);
+    return days > 0 ? { days: days, due: parseInt(m[1], 10) + '/' + parseInt(m[2], 10) } : null;
+  }
+  function annotateRecheck(text, baseDate, startOption, earlier) {
     return String(text || '').split('\n').map(function (line) {
       var core = line.replace(RECHECK_MARK_RE, '');
+      var old = core.trim() ? earlierLine(core, earlier) : null;
+      if (old !== null) {
+        var mark = /\(recheck \d{1,2}\/\d{1,2}\)/i.exec(old);
+        return mark && !/\(recheck /i.test(core) ? core + ' ' + mark[0] : core;
+      }
       if (!core.trim() || /\b(review|re-?check|until|till)\b/i.test(core)) return core;
       var days = detectDays(core);
       if (!days) return core;
@@ -1537,6 +1572,7 @@
     labelFor: labelFor,
     reviewDateText: reviewDateText,
     annotateRecheck: annotateRecheck,
+    carriedDays: carriedDays,
     putLabelsInNote: putLabelsInNote,
     aaChartLine: aaChartLine,
     aaChartBadge: aaChartBadge,
