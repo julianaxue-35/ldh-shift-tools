@@ -13,7 +13,7 @@ const t = require('./check')('processing-kitten-pathway');
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('dialog', d => d.accept());
   try {
     await page.goto('file://' + path.resolve(__dirname, '../processing.html')); await page.waitForTimeout(500);
-    const S = 'Awaiting sort', F = 'Awaiting foster', E = 'Awaiting euthanasia', SUB = 'Awaiting foster for stray period';
+    const S = 'Awaiting sort', F = 'Awaiting foster', E = 'Awaiting euthanasia', SUB = 'Awaiting foster for stray period', QSUB = 'Awaiting foster during quarantine period';
     const QUAR = 'Awaiting foster during quarantine period.', MGMT = 'Confirm with management if foster is available.';
     const NOID = 'Stray (no ID)', ID = 'Stray (with ID)', SUR = 'Surrender';
     // [what, weight, kc, tattoo, step, substatus, note]
@@ -31,8 +31,9 @@ const t = require('./check')('processing-kitten-pathway');
       ['8-16 weeks single', '0.7', { reason: NOID, health: 'healthy', age: '10', litter: 'single' }, '', S, SUB, ''],
       ['8-16 weeks pair', '0.7', { reason: NOID, health: 'healthy', age: '10', litter: 'pair' }, '', F, '', ''],
       ['over 16 weeks', '0.7', { reason: NOID, health: 'healthy', age: '20' }, '', S, '', ''],
-      ['surrender single 8-16', '0.7', { reason: SUR, health: 'healthy', age: '10', litter: 'single' }, '', F, '', QUAR],
-      ['surrender under 8', '0.5', { reason: SUR, health: 'healthy', age: '5' }, 'YES', F, '', QUAR],
+      ['surrender single 8-16', '0.7', { reason: SUR, health: 'healthy', age: '10', litter: 'single' }, '', F, QSUB, ''],
+      ['surrender under 8', '0.5', { reason: SUR, health: 'healthy', age: '5' }, 'YES', F, QSUB, ''],
+      ['surrender 300 g with carer', '0.3', { reason: SUR, health: 'healthy', neoCarer: 'Y' }, '', F, QSUB, ''],
       ['nothing chosen yet', '0.7', {}, '', '', '', ''],
       ['7.5 weeks counts as under 8', '0.7', { reason: NOID, health: 'healthy', age: '7.5' }, '', F, '', ''],
       ['exactly 8 weeks single', '0.7', { reason: NOID, health: 'healthy', age: '8 weeks', litter: 'single' }, '', S, SUB, ''],

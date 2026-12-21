@@ -32,7 +32,7 @@ const t = require('./check')('processing-kitten-checklists');
     t.ok(!/microchip|GA|Desex/i.test(await page.inputValue('#fld_ongoing')), 'no weight yet: no microchip, exam or desexing line');
     await type('#fld_weight', '0.5');
     let o = await page.inputValue('#fld_ongoing');
-    t.ok(/^Worming every 2 weeks\.\nFlea treatment and vaccination every 4 weeks\.\nFull physical exam under GA at surgery\.\nMicrochip at 600 g\.$/.test(o), 'under 600 g: the ongoing plan is already typed: ' + JSON.stringify(o));
+    t.ok(/^Worming every 2 weeks\.\nVaccination every 2 weeks while in shelter\.\nFlea treatment every 4 weeks\.\nFull physical exam under GA at surgery\.\nMicrochip at 600 g\.$/.test(o), 'under 600 g: the ongoing plan is already typed: ' + JSON.stringify(o));
     await type('#fld_weight', '0.65');
     t.ok(!/Microchip at 600/.test(await page.inputValue('#fld_ongoing')) && /microchip now/.test(await page.textContent('#examBody')), '600 g or over: asked to microchip now instead');
     await type('#fld_weight', '0.75');
@@ -52,7 +52,7 @@ const t = require('./check')('processing-kitten-checklists');
     let n = await note();
     let bad = inOrder(n, ['KITTEN INTAKE CHECK LIST', 'INTAKE REASON: Stray (no ID)', 'IP: N', 'M/C: N/A', 'Tattoo: N', 'Colour: black and white', 'Sex: F', 'Age: 5 weeks', 'Weight: 0.5',
       'PHYSICAL', 'Eyes, Ears, Nose, Mouth, Coat: NSF', 'Heart: Normal heart sounds', 'BCS: 3', 'Other: Active', 'Woodslamp: NEGATIVE', 'BEHAVIOUR:', 'FAS (0-5): 0', 'RTP (0-5): 0',
-      'VET TREATMENTS GIVEN:', 'Wormer', 'Flea treatment', 'Medication plan (if required): None', 'PLAN: OK for juvenile foster', 'Worming every 2 weeks.', 'Flea treatment and vaccination every 4 weeks.', 'Full physical exam under GA at surgery.', 'Microchip at 600 g.', 'Next step in pathway: Awaiting foster', 'Initial: jx']);
+      'VET TREATMENTS GIVEN:', 'Wormer', 'Flea treatment', 'Medication plan (if required): None', 'PLAN: OK for juvenile foster', 'Worming every 2 weeks.', 'Vaccination every 2 weeks while in shelter.', 'Flea treatment every 4 weeks.', 'Full physical exam under GA at surgery.', 'Microchip at 600 g.', 'Next step in pathway: Awaiting foster', 'Initial: jx']);
     t.ok(!bad, 'kitten note has her headings and the entries, in order ' + bad);
     await type('#fld_ongoing', 'My own plan.');
     await type('#fld_weight', '0.6');
@@ -100,7 +100,7 @@ const t = require('./check')('processing-kitten-checklists');
     n = await note();
     bad = inOrder(n, ['QUEEN AND LITTER INTAKE CHECK LIST', 'QUEEN:', 'Intake Reason/hx: Surrender', 'Flea: Y', 'Worm: Y', 'Vacc: N',
       'NEOS/KITTENS:', 'Number: 4', 'Age: 3 weeks', 'Woods Lamp: NEGATIVE', 'Vet Treatments (if appropriate): No treatment given', '1. 900401, -, black: Healthy. Weight: 250 g', '2. 900402, -, tabby: Unhealthy (sneezing). Weight: -', '4. -, -, -: -. Weight: -',
-      'PLAN:', 'Queen plan:', 'Send queen to foster with neos when due out.', 'Return for surgery when kittens are weaned.', 'Vaccination due again in 4 weeks.', 'Worming and flea treatment every month.', 'Kitten plan:', 'Return at 4 weeks old for treatments.', 'Revaccinate every 4 weeks while in foster.', 'Full physical exam at the time of surgery.', 'Microchip at 600 g, or at the time of surgery.', 'Next step in pathway: Awaiting foster for stray period', 'Initials: jx']);
+      'PLAN:', 'Queen plan:', 'Send queen to foster with neos when due out.', 'Return for surgery when kittens are weaned.', 'Vaccination due again in 2 weeks.', 'Worming and flea treatment every month.', 'Kitten plan:', 'Return at 4 weeks old for treatments.', 'Revaccinate every 2 weeks while in foster.', 'Full physical exam at the time of surgery.', 'Microchip at 600 g, or at the time of surgery.', 'Next step in pathway: Awaiting foster for stray period', 'Initials: jx']);
     t.ok(!bad, 'queen and neos note: litter details, a line per neo, then both plans ' + bad);
     t.ok(!/congenital/i.test(n + (await page.textContent('#examBody'))), 'no congenital option');
     await type('[data-kc="litterAge"]', '5');
@@ -130,7 +130,7 @@ const t = require('./check')('processing-kitten-checklists');
     const own = () => page.evaluate(() => neoNotesFor(state.animals.find(a => a.animalId === 'Q-2')));
     let kits = await own();
     t.ok(kits.length === 4 && kits[0].id === '900401', 'one note per neo');
-    bad = inOrder(kits[0].text, ['Animal ID: 900401', 'Location: Cat transport', 'Weight: 450 g', 'Vet: jx', 'Queen: Q-2', 'Sex: F', 'Colour: black', 'Age: 5 weeks', 'Health: Healthy', 'Woods Lamp: NEGATIVE', 'Vet treatments: Vaccine, Worming, Flea treatment', 'PLAN:', 'Revaccinate every 4 weeks while in foster.', 'Full physical exam at the time of surgery.', 'Microchip at 600 g, or at the time of surgery.', 'Next step in pathway:', 'Initials: jx']);
+    bad = inOrder(kits[0].text, ['Animal ID: 900401', 'Location: Cat transport', 'Weight: 450 g', 'Vet: jx', 'Queen: Q-2', 'Sex: F', 'Colour: black', 'Age: 5 weeks', 'Health: Healthy', 'Woods Lamp: NEGATIVE', 'Vet treatments: Vaccine, Worming, Flea treatment', 'PLAN:', 'Revaccinate every 2 weeks while in foster.', 'Full physical exam at the time of surgery.', 'Microchip at 600 g, or at the time of surgery.', 'Next step in pathway:', 'Initials: jx']);
     t.ok(!bad && !/Queen plan|Send queen/.test(kits[0].text), 'with that kitten\'s details, the litter treatments and the kitten plan only ' + bad);
     t.ok(/Substatus: Physical exam at surgery/.test(kits[0].text), 'each kitten under 750 g is marked for a physical exam at surgery');
     t.ok(/Health: Unhealthy \(sneezing\)/.test(kits[1].text) && /Sex: M/.test(kits[1].text), 'each note has its own health and sex');
