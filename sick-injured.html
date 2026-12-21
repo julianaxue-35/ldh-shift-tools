@@ -727,7 +727,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-16.3';
+const APP_VERSION = '2026-12-21.1';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -1103,6 +1103,8 @@ function reflowMedText(text){
   });
   return result.join('\n').replace(/\n{3,}/g,'\n\n').trim();
 }
+// What came in from the last consult (Current medication first): a Treatment line unchanged from this keeps its recheck date.
+function earlierMedText(a){ return [a.currentMed||''].concat(a.otherReminders||[]).join('\n'); }
 function formatRecheckDate(dateStr){
   if(!dateStr) return '';
   const d = new Date(dateStr+'T00:00:00');
@@ -1431,9 +1433,13 @@ function idsOverlap(a,b){
   const pa = idPieces(a), pb = idPieces(b);
   return pa.some(x=>pb.includes(x));
 }
-function findExistingAnimal(idStr){
+// A dog may be listed by its tag while a flag or an earlier import used the 7-digit ID.
+function sameAnimal(a, idStr, altId){
+  return [idStr, altId].some(id=> id && (idsOverlap(a.animalId, id) || idsOverlap(a.shelterId, id)));
+}
+function findExistingAnimal(idStr, altId){
   if(!idStr) return null;
-  const matches = state.animals.filter(a=>idsOverlap(a.animalId, idStr));
+  const matches = state.animals.filter(a=>sameAnimal(a, idStr, altId));
   // Prefer a visit that is still open, so a later flag/import lands on the open visit rather than a finished one.
   return matches.find(a=>!a.registered && !a.doneElsewhere) || matches[0] || null;
 }
@@ -1453,8 +1459,16 @@ function addUniqueReminder(existing, label){
 /* Adds a Vet Reminder Report row, merging into an existing animal (matched by
    ID) if one is already in the shift — e.g. from a previously-imported flag. */
 function addOrMergeFromRecheck(r){
-  const existing = findExistingAnimal(r.animalId);
+  const existing = findExistingAnimal(r.animalId, r.shelterId);
   if(!existing){ state.animals.push(makeAnimal(r)); return; }
+  if(r.shelterId){
+    existing.shelterId = r.shelterId; existing.species = 'dog';
+    // already listed under the 7-digit ID and not yet registered: switch it to the tag, and move its dashboard task with it
+    if(!existing.registered && String(existing.animalId).trim() === r.shelterId){
+      existing.animalId = r.animalId;
+      DashSync.rekey(existing, 'sick_injured', {note: x=> x.flagged ? planExcerpt(x.plan, 140) : undefined});
+    }
+  }
   if(!existing.location && r.location) existing.location = r.location;
   if(!existing.weight && r.weight) existing.weight = r.weight;
   if(r.status) existing.status = r.status;
@@ -1542,7 +1556,7 @@ function addOrMergeFromFlag(r){
      Both visits then stay on the list, each with its own note. */
   if(existing && (existing.registered || existing.doneElsewhere)){
     const done = existing;
-    if(state.animals.some(x=>idsOverlap(x.animalId, r.animalId) && x.history && x.history.includes(label.trim()))) return;   // this flag is already on the list
+    if(state.animals.some(x=>sameAnimal(x, r.animalId) && x.history && x.history.includes(label.trim()))) return;   // this flag is already on the list
     const a2 = makeAnimal({animalId:r.animalId, location:done.location||r.location, weight:done.weight||'', noteText:'', otherReminders:[]});
     a2.history = label; a2.flagged = true; a2.secondVisit = true; raiseTier(a2, r.tier);
     a2.species = done.species || r.species || speciesFromLocation(a2.location); a2.sex = done.sex || a2.sex;
@@ -1576,6 +1590,7 @@ function addOrMergeFromFlag(r){
    export quirk) — dedupe identical note text, then treat the row containing
    "Reason / History:" as the authoritative last full consult; any other
    distinct note text on the same Animal ID is kept as reference only. */
+const DOG_TAG_RE = /^[A-Za-z]{3}\s?\d{3}$/;
 function parseVetReminderReport(aoa){
   let headerRowIdx = -1, colMap = null;
   for(let i=0;i<aoa.length;i++){
@@ -1588,7 +1603,7 @@ function parseVetReminderReport(aoa){
     }
   }
   if(headerRowIdx===-1 || colMap['animal id']==null) return [];
-  const stIdx = colMap['status'], subIdx = (colMap['sub status']!=null?colMap['sub status']:(colMap['sub-status']!=null?colMap['sub-status']:colMap['substatus'])), idIdx = colMap['animal id'], locIdx = colMap['shelter / kennel'], wIdx = colMap['weight'], noteIdx = colMap['reminder'];
+  const stIdx = colMap['status'], subIdx = (colMap['sub status']!=null?colMap['sub status']:(colMap['sub-status']!=null?colMap['sub-status']:colMap['substatus'])), idIdx = colMap['animal id'], locIdx = colMap['shelter / kennel'], wIdx = colMap['weight'], noteIdx = colMap['reminder'], tagIdx = colMap['tag number'];
   const byId = {};
   for(let i=headerRowIdx+1;i<aoa.length;i++){
     const row = aoa[i]; if(!row) continue;
@@ -1596,7 +1611,8 @@ function parseVetReminderReport(aoa){
     if(idVal==null || idVal==='') continue;
     const idStr = String(idVal);
     const noteText = (noteIdx!=null && row[noteIdx]!=null) ? String(row[noteIdx]) : '';
-    if(!byId[idStr]) byId[idStr] = {animalId:idStr, location:'', weight:'', status:'', subStatus:'', notes:[]};
+    if(!byId[idStr]) byId[idStr] = {animalId:idStr, tag:'', location:'', weight:'', status:'', subStatus:'', notes:[]};
+    if(!byId[idStr].tag && tagIdx!=null && row[tagIdx]) byId[idStr].tag = String(row[tagIdx]).trim();
     if(!byId[idStr].location && locIdx!=null && row[locIdx]) byId[idStr].location = normaliseRoomToken(row[locIdx]);
     if(!byId[idStr].weight && wIdx!=null && row[wIdx]) byId[idStr].weight = String(row[wIdx]);
     if(!byId[idStr].status && stIdx!=null && row[stIdx]) byId[idStr].status = String(row[stIdx]).trim();
@@ -1612,7 +1628,10 @@ function parseVetReminderReport(aoa){
   const results = [];
   Object.values(byId).forEach(rec=>{
     rec.notes.forEach(noteText=>{
-      results.push({animalId:rec.animalId, location:rec.location, weight:rec.weight, status:rec.status, subStatus:rec.subStatus, noteText, otherReminders:[]});
+      const r = {animalId:rec.animalId, location:rec.location, weight:rec.weight, status:rec.status, subStatus:rec.subStatus, noteText, otherReminders:[]};
+      // a dog goes by its shelter tag (3 letters + 3 numbers); the 7-digit ID is kept only to match flags and earlier imports
+      if(DOG_TAG_RE.test(rec.tag)){ r.shelterId = r.animalId; r.animalId = rec.tag.replace(/\s/g,'').toUpperCase(); r.species = 'dog'; }
+      results.push(r);
     });
   });
   return results;
@@ -1862,6 +1881,7 @@ function makeAnimal(r){
   return {
     id: uid(),
     animalId: r.animalId || '',
+    shelterId: r.shelterId || '',
     location: r.location || '',
     weight: r.weight || '',
     status: r.status || '',
@@ -2387,7 +2407,7 @@ function bindChartDraft(a, body){
     MedChart.addChart(chart);
     // the chart's medication label goes back into the note (replacing the plan line it was made from), so the note and the
     // printed chart say exactly the same thing, recheck date included; any other medication line gets the chart's start day
-    a.treatment = MedChart.annotateRecheck(MedChart.putLabelsInNote(a.treatment||'', chart), chart.createdAt, chart.startOption);
+    a.treatment = MedChart.annotateRecheck(MedChart.putLabelsInNote(a.treatment||'', chart), chart.createdAt, chart.startOption, earlierMedText(a));
     refreshNote(a); saveShift();
     delete chartDrafts[a.id];
     delete chartDraftPlans[a.id];
@@ -3046,7 +3066,7 @@ function bindExamForm(a){
   if(treatmentEl){
     treatmentEl.addEventListener('input', ()=>{ a.treatment = treatmentEl.value; refreshNote(a); });
     treatmentEl.addEventListener('change', ()=>{
-      a.treatment = MedChart.annotateRecheck(MedChart.annotateMgPerKg(treatmentEl.value, a.weight, a.species));
+      a.treatment = MedChart.annotateRecheck(MedChart.annotateMgPerKg(treatmentEl.value, a.weight, a.species), null, null, earlierMedText(a));
       treatmentEl.value = a.treatment;
       refreshNote(a); saveShift();
     });
@@ -3131,6 +3151,14 @@ function bindExamForm(a){
   const regChartBtn = body.querySelector('[data-regchart]');
   if(regChartBtn) regChartBtn.addEventListener('click', ()=>{
     const parsed = MedChart.parseMedPlan(a.treatment||'');
+    // a course carried over from the last consult is charted for the days that are left, so it ends on the same date
+    parsed.forEach(m=>{
+      const left = MedChart.carriedDays(m.rawText, earlierMedText(a), null, 'tomorrow');
+      if(!left) return;
+      m.days = m.daysParsed = left.days;
+      m.warnings.push(`Carried over from the last consult: ${left.days} day(s) left, ends ${left.due}. Change Days only if you are restarting or extending it`);
+      if(!m.labelEdited) m.labelText = MedChart.buildLabelSentence(m);
+    });
     if(!parsed.length){ alert('Type the medication into Treatment above first.'); return; }
     chartDrafts[a.id] = parsed;
     if(chartDraftPlans[a.id] == null){
