@@ -657,7 +657,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-16.2';
+const APP_VERSION = '2026-12-23.1';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -984,7 +984,7 @@ function normalizeAnimal(a){
     buprenorphineRoute:'IV', bupRequired:false, recoveryNotes:'',
     vaccGiven:false, fivDone:false, fivResult:'', dogPremedRate:'',
     meloxOral:false, meloxTiming:'AM',
-    microchipNum:'9560000', ivcGauge:'22G', etTubeSize:'', alfaxPreMl:'', alfaxIntraMl:'',
+    microchipNum:'9560000', ivcGauge:'22G', etTubeSize:'', alfaxPreMl:'', alfaxIntraMl:'', bupiMl:'', itMl:'', lidoMl:'', meloxScMl:'', bupMl:'',
     rehomingPathway:'', notSuitableReason:'', holdReason:'', aaPriority:false, paperworkBy:'', vetChatNeeded:'', indemnitiesList:'',
     pathway:'',
     noteEdited:null, registered:false,
@@ -1116,6 +1116,10 @@ function ensureAutoWaivers(a){
   if(!Array.isArray(a.waiversSelected)) a.waiversSelected = [];
   const add = label => { if(!a.waiversSelected.includes(label)) a.waiversSelected.push(label); };
   if(caMurmurTier(a)==='waiver') add('Innocent Heart Murmur');
+  // 2026-12-23: a positive FIV result adds the FIV waiver; a changed result takes back only the one the tool added
+  const FIV = 'Feline Immunodeficiency Virus';
+  if(a.fivResult==='POSITIVE' && !isExotic(a) && a.species!=='dog'){ add(FIV); a.fivWaiverAuto = true; if(a.waiversRequired==='NO') a.waiversRequired = ''; }
+  else if(a.fivWaiverAuto){ a.waiversSelected = a.waiversSelected.filter(x=>x!==FIV); a.fivWaiverAuto = false; }
 }
 function waiverOpenCategories(a){
   const open = new Set();
@@ -1472,12 +1476,12 @@ function postopMedRows(a){
   const dp = calcDoses(wt);
   const rows = [];
   rows.push({name:'Buprenorphine', on:a.bupRequired,
-    dose: dp ? dp.bupren+'mL '+(a.buprenorphineRoute||'IV')+' (0.02mg/kg, 300mcg/mL) once ~4h post-op' : 'enter weight',
+    dose: ovNum(a.bupMl) ? ovNum(a.bupMl)+'mL '+(a.buprenorphineRoute||'IV')+' (given)' : dp ? dp.bupren+'mL '+(a.buprenorphineRoute||'IV')+' (0.02mg/kg, 300mcg/mL) once ~4h post-op' : 'enter weight',
     chart: onChart('auto-bup') ? 'on chart' : 'press Register medication chart'});
   const scMl = meloxSCDose(wt, a.species, a.meloxOral);
   const scTick = a.ticks && a.ticks['melox-sc'];
   rows.push({name:'Meloxicam SC', on:true,
-    dose: scMl!=null ? scMl+'mL SC (5mg/mL)'+(a.species==='cat'&&a.meloxOral?' — reduced, oral planned':'') : 'enter weight',
+    dose: ovNum(a.meloxScMl) ? ovNum(a.meloxScMl)+'mL SC (given)' : scMl!=null ? scMl+'mL SC (5mg/mL)'+(a.species==='cat'&&a.meloxOral?' — reduced, oral planned':'') : 'enter weight',
     chart:'given in theatre — '+(scTick&&scTick.done?'ticked '+scTick.time:'not yet ticked')});
   const mf = a.meloxOral ? meloxFinal(a) : null;
   rows.push({name:'Meloxicam oral', on:a.meloxOral,
@@ -2075,6 +2079,17 @@ const NEED_ITEMS = [
   {key:'hc', label:'Health check under GA'},
   {key:'bloods', label:'Bloods (before premed)'}
 ];
+function treatmentRows(a){
+  const chipDone = !!(a.ticks['microchip'] && a.ticks['microchip'].done);
+  const vac = a.species==='dog' ? 'DHP (C3), ' : a.species==='rabbit' ? 'Filavac, ' : isExotic(a) ? '' : 'Tricat F3, ';
+  return [
+    {label:'Vaccination', needed:a.needs.vacc, done:!!a.vaccGiven, text:vac+'given'},
+    {label:'Flea treatment', needed:a.needs.flea, done:!!a.fleaGiven, text:'given'},
+    {label:'Worming', needed:a.needs.worm, done:!!a.wormGiven, text:'given'},
+    {label:'FIV test', needed:a.needs.fiv && !isExotic(a), done:!isExotic(a) && !!(a.fivDone || a.fivResult), text:'done'+(a.fivResult ? ` — ${a.fivResult}` : ' (result not recorded)')},
+    {label:'Microchip', needed:a.needs.chip, done:chipDone, text:chipHasFullNumber(a) ? `${a.microchipNum} (implanted)` : 'implanted (number not recorded)'}
+  ].filter(r=>r.needed || r.done);
+}
 function needItemShown(a, n){ return !(isExotic(a) && n.key==='fiv'); }   // FIV test is cat-only
 function needsSummary(a){ return NEED_ITEMS.filter(n=>needItemShown(a,n) && a.needs && a.needs[n.key]).map(n=>n.label); }
 const range05 = (lo, hi)=>{ const o=[]; for(let v=lo; v<=hi+1e-9; v+=0.5) o.push(v.toFixed(1)); return o; };
@@ -2524,6 +2539,25 @@ function tickLabel(a, def){
   }
   return def.label;
 }
+/* 2026-12-23: every injectable has an "actual amount given" box; blank = the calculated amount goes in the note */
+const GIVEN_FIELD = {'bupi-ip':'bupiMl', 'it-block':'itMl', 'alfax-pre':'alfaxPreMl', 'alfax-intra':'alfaxIntraMl', 'lido-dental':'lidoMl', 'melox-sc':'meloxScMl', atipamezole:'atipMl'};
+const GIVEN_ROUTE = {'bupi-ip':'', 'it-block':' total', 'alfax-pre':' IV', 'alfax-intra':' IV', 'lido-dental':' total', 'melox-sc':' SC', atipamezole:' IM'};
+const RANGE_KEYS = ['bupi-ip','alfax-pre','alfax-intra','lido-dental'];   // no single calculated amount: the nurse has to record it
+function missingAmounts(a){
+  return RANGE_KEYS.map(k=>[...PREOP_TICKS, ...INTRAOP_TICKS].find(d=>d.key===k)).filter(d=>d && (a.ticks[d.key]||{}).done && !givenMl(a, d.key))
+    .map(d=>tickLabel(a, d)+' — record the amount given (mL)');
+}
+function givenMl(a, key){ return GIVEN_FIELD[key] ? ovNum(a[GIVEN_FIELD[key]]) : ''; }
+function tickNoteSub(a, key){
+  const g = givenMl(a, key);
+  if(g) return g+'mL'+GIVEN_ROUTE[key]+' (given)';
+  return RANGE_KEYS.includes(key) ? 'amount NOT RECORDED' : tickSub(a, key);   // a range is never written as if it were the amount given
+}
+function givenBoxHtml(a, def){
+  const f = GIVEN_FIELD[def.key], t = a.ticks[def.key];
+  if(!f || def.key==='atipamezole' || !(t && t.done)) return '';   // atipamezole has its own box under End of surgery
+  return `<div style="margin:4px 0 8px"><label style="font-size:12px">${esc(tickLabel(a, def))}: actual amount given (mL)</label><br><input class="plain" id="fld_${f}" type="number" step="0.001" min="0" value="${esc(a[f]||'')}" style="width:100%"></div>`;
+}
 function tickHtml(a, def){
   const t = a.ticks[def.key] || {done:false, time:''};
   const sub = tickSub(a, def.key);
@@ -2531,7 +2565,7 @@ function tickHtml(a, def){
     <div class="tick-box"><span class="tick-check">✓</span></div>
     <div><div class="tick-lbl">${esc(tickLabel(a, def))}</div>${sub?`<div class="tick-sub">${esc(sub)}</div>`:''}</div>
     <div class="tick-time ${t.time||isPremedKey(def.key)?'':'hidden'}" data-edittime="${def.key}" title="Tap to ${t.time?'adjust':'set'} the time">🕐 ${t.time?esc(t.time):'<u>add time</u>'}${t.time?' ✎':''}</div>
-  </div>`;
+  </div>` + givenBoxHtml(a, def);
 }
 function isPremedKey(k){ return k==='zmd' || k==='premed-other'; }
 /* Same tap-to-tick pattern as tickHtml, but for a free-form list she builds
@@ -4007,11 +4041,6 @@ function healthCheckHtml(a){
     h += `<div class="pe-field"><div class="lbl">BCS (/5)</div>
       <select class="plain" id="fld_bcs" style="width:100%"><option value="">-</option>${['1','1.5','2','2.5','3','3.5','4','4.5','5'].map(v=>`<option ${a.bcs===v?'selected':''}>${v}</option>`).join('')}</select></div>`;
     h += `<div class="pe-field">
-      <div style="margin-top:8px"><label style="font-size:12px">Desexing status if known</label><br><input class="plain" id="fld_hcDesexKnown" value="${esc(a.hcDesexKnown||'')}" style="width:100%"></div>
-      <div style="margin-top:8px"><label style="font-size:12px">Waivers (reference — full waiver list is in Pathway/Discharge below)</label><br><input class="plain" id="fld_hcWaivers" value="${esc(a.hcWaivers||'')}" style="width:100%"></div>
-      <div style="margin-top:8px"><label style="font-size:12px">Treatments</label><br><input class="plain" id="fld_hcTreatments" value="${esc(a.hcTreatments||'')}" style="width:100%"></div>
-      <div style="margin-top:8px"><label style="font-size:12px">Next step in pathway</label><br><input class="plain" id="fld_hcNextStep" value="${esc(a.hcNextStep||'')}" style="width:100%"></div>
-      <div style="margin-top:8px"><label style="font-size:12px">Procedures required</label><br><input class="plain" id="fld_hcProcedures" value="${esc(a.hcProcedures||'')}" style="width:100%"></div>
       <div style="margin-top:8px"><label style="font-size:12px">Rehoming category</label><br>
         <select class="plain" id="fld_rehoming" style="width:100%"><option value="">-</option>${REHOMING_OPTIONS.map(o=>`<option ${a.rehoming===o?'selected':''}>${o}</option>`).join('')}</select></div>
       <p style="font-size:11px;color:var(--ink-soft);margin-top:8px">Gender: as recorded above (${esc(a.sex||'not yet set')}). Vet/nurse: taken from the top of the page.</p>
@@ -4253,9 +4282,6 @@ function examFormHtml(a){
       h += `<div class="pe-field"><label style="font-size:12px">ET tube size (mm)</label><br>
         <select class="plain" id="fld_etTubeSize" style="width:100%"><option value="">Select…</option>${sizes.map(v=>`<option value="${esc(v)}" ${a.etTubeSize===v?'selected':''}>${esc(v)}</option>`).join('')}</select></div>`;
     }
-    if(def.key==='alfax-pre' && a.ticks['alfax-pre'] && a.ticks['alfax-pre'].done){
-      h += `<div class="pe-field"><label style="font-size:12px">${inductionName(a)} pre-op given (mL)</label><br><input class="plain" id="fld_alfaxPreMl" type="number" step="0.01" value="${esc(a.alfaxPreMl||'')}" style="width:100%"></div>`;
-    }
   });
   h += `</div></details>`;
 
@@ -4351,9 +4377,6 @@ function examFormHtml(a){
     if(!intraopShown(a, def) || def.key==='it-block') return;   // block tick lives under Procedure
     h += tickHtml(a, def);
   });
-  if(a.ticks['alfax-intra'] && a.ticks['alfax-intra'].done){
-    h += `<div style="margin-top:6px"><label style="font-size:12px">${inductionName(a)} top-up given (mL)</label><br><input class="plain" id="fld_alfaxIntraMl" type="number" step="0.01" value="${esc(a.alfaxIntraMl||'')}" style="width:100%"></div>`;
-  }
   h += `<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><div class="lbl" style="margin-bottom:4px">Other medications given during surgery</div>
     <p style="font-size:11.5px;color:var(--ink-soft);margin-bottom:8px">Anything not in the list above — type the drug, dose and route, and the time given. Add a line for each dose (e.g. repeat IV antibiotic doses).</p>`;
   a.intraMeds.forEach(m=>{
@@ -4382,7 +4405,7 @@ function examFormHtml(a){
   h += waiversBlockHtml(a, 'intra');
   h += `<div class="sechdr">End of surgery</div><div class="pe-field">`;
   POSTOP_TICKS.filter(def=>postopShown(a,def)).forEach(def=> h += tickHtml(a, def));
-  h += `<div style="margin-top:8px"><label style="font-size:12px">Atipamezole given (mL) <span style="font-weight:400;color:var(--ink-soft)">— enter the amount if it isn't covered by the calculation above</span></label><br><input class="plain" id="fld_atipMl" type="number" step="0.01" min="0" value="${esc(a.atipMl||'')}" style="width:100%"></div>`;
+  h += `<div style="margin-top:8px"><label style="font-size:12px">Atipamezole: actual amount given (mL) <span style="font-weight:400;color:var(--ink-soft)">— only if different from the calculated amount</span></label><br><input class="plain" id="fld_atipMl" type="number" step="0.01" min="0" value="${esc(a.atipMl||'')}" style="width:100%"></div>`;
   h += `</div>`;
   if(isNewExo(a)) h += exoRecoveryHtml(a);
   if(isRabbit(a)) h += `<div class="pe-field"><div style="background:var(--teal-soft);border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.55"><b>🌡 Rabbit recovery — measure rectal temperature post-op</b> (record it in Post-op vitals; no tick needed).<br>Recover on sternum with head propped up, in the humidicrib with heat packs. Below 36.0°C: actively warm (hairdryer) to at least ~37.0°C. Ideal post-op temp above 37.5°C. Recheck temperature before going back to the cage. Offer food (vegetables / pellets) once ambulatory, or syringe-feed critical care 10mL/kg ONLY when there is a gag reflex.</div></div>`;
@@ -4433,7 +4456,8 @@ function examFormHtml(a){
   if(a.bupRequired){
     h += `<div style="margin-top:8px"><label style="font-size:12px">Route</label><br>
       <select class="plain" id="fld_buprenorphineRoute" style="width:100%">${['IV','IM','SC','TM'].map(v=>`<option value="${v}" ${a.buprenorphineRoute===v?'selected':''}>${v}</option>`).join('')}</select></div>
-      <p style="font-size:13px;margin:8px 0 0">To be given ~4 hours post-surgery via <b>${esc(a.buprenorphineRoute||'IV')}</b>${bupDoses?` — ${bupDoses.bupren} mL (0.02mg/kg, 300mcg/mL)`:''}.</p>`;
+      <p style="font-size:13px;margin:8px 0 0">To be given ~4 hours post-surgery via <b>${esc(a.buprenorphineRoute||'IV')}</b>${bupDoses?` — ${bupDoses.bupren} mL (0.02mg/kg, 300mcg/mL)`:''}.</p>
+      <div style="margin-top:8px"><label style="font-size:12px">Buprenorphine: actual amount given (mL)</label><br><input class="plain" id="fld_bupMl" type="number" step="0.001" min="0" value="${esc(a.bupMl||'')}" style="width:100%"></div>`;
   }
   if(a.bupRequired && isPregSpey(a)) h += usesPostWeight(a) ? `<p style="font-size:11.5px;color:var(--ink-soft);margin-top:6px">Dose calculated from the post-spey weight (${esc(a.postWeight)}kg).</p>` : `<p style="font-size:11.5px;color:var(--amber);font-weight:600;margin-top:6px">Enter the post-spey weight above so the dose is calculated from it (currently using the pre-op weight).</p>`;
   h += `</div>`;
@@ -4619,9 +4643,7 @@ function bindExamForm(a){
   bindChange('fld_dogPremedMl','dogPremedMl'); bindChange('fld_dogPremedRoute','dogPremedRoute');
   const dogRateEl = document.getElementById('fld_dogPremedRate');
   if(dogRateEl) dogRateEl.addEventListener('change', ()=>{ a.dogPremedRate = dogRateEl.value; saveShift(); openExam(a.id); });
-  bindChange('fld_hcBehaviour','hcBehaviour'); bindChange('fld_hcDesexKnown','hcDesexKnown');
-  bindChange('fld_hcWaivers','hcWaivers');
-  bindChange('fld_hcTreatments','hcTreatments'); bindChange('fld_hcNextStep','hcNextStep'); bindChange('fld_hcProcedures','hcProcedures');
+  bindChange('fld_hcBehaviour','hcBehaviour');
   bindChange('fld_rehoming','rehoming');
   body.querySelectorAll('[data-hcnsfkey]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
@@ -4659,7 +4681,7 @@ function bindExamForm(a){
     hcDentalDescEl.addEventListener('input', ()=>{ a.hcDental.desc = hcDentalDescEl.value; });
   }
   bindChange('fld_microchipNum','microchipNum');
-  bindChange('fld_ivcGauge','ivcGauge'); bindChange('fld_etTubeSize','etTubeSize'); bindChange('fld_alfaxPreMl','alfaxPreMl'); bindChange('fld_alfaxIntraMl','alfaxIntraMl'); bindChange('fld_atipMl','atipMl');
+  bindChange('fld_ivcGauge','ivcGauge'); bindChange('fld_etTubeSize','etTubeSize'); bindChange('fld_alfaxPreMl','alfaxPreMl'); bindChange('fld_alfaxIntraMl','alfaxIntraMl'); ['bupiMl','itMl','lidoMl','meloxScMl','bupMl'].forEach(k=>bindChange('fld_'+k,k)); bindChange('fld_atipMl','atipMl');
   { const dbox = document.getElementById('dentalToolBox');
     if(dbox){ const load = ()=>{ const f = document.getElementById('dentalFrame'); if(f && !f.getAttribute('src')) f.setAttribute('src', f.dataset.src); };
       dbox.addEventListener('toggle', ()=>{ if(dbox.open) load(); }); if(dbox.open) load(); } }
@@ -5131,6 +5153,8 @@ function bindExamForm(a){
     if(!a.registered){
       const open = (a.customTicks||[]).filter(c=>!c.done).map(c=>c.label);
       if(a.species==='dog' && a.surgType==='castrate' && !a.castMethod) open.push('Castration method (open or closed)');
+      treatmentRows(a).filter(r=>r.needed && !r.done).forEach(r=>open.push(r.label+' — NOT DONE'));
+      missingAmounts(a).forEach(x=>open.push(x));
       if(premedTimeMissing(a)) open.push('Premed time (tap "add time" on the premed tick — it can be entered after the fact)');
       if(open.length && !confirm('These checks are not ticked off yet:\n\n- ' + open.join('\n- ') + '\n\nRegister anyway? (Press Cancel to go back and tick them.)')) return;
     }
@@ -5151,6 +5175,7 @@ function bindExamForm(a){
 /* ---------- note assembly ---------- */
 function assembleNote(a){
   syncDentalIntoNote(a);
+  ensureAutoWaivers(a);
   const L = [];
   L.push(`Patient ID/Tag: ${a.animalId||'-'}`);
   if(a.scp && a.species!=='dog' && !isExotic(a)) L.push('⚠️ CARE — Scared Cat Program (SCP): handle with a crush cage / minimal handling');
@@ -5194,19 +5219,11 @@ function assembleNote(a){
     anyPreop = true;
     L.push(`- ${label}: ${done ? doneText : 'REQUIRED — not marked done'}`);
   };
-  reqLine('Flea treatment', a.needs.flea, a.fleaGiven, 'given');
-  reqLine('Vaccination', a.needs.vacc, a.vaccGiven, 'given');
   reqLine('Bloods', a.needs.bloods, !!a.bloodsTaken, 'taken');
-  reqLine('FIV test', a.needs.fiv && !isExotic(a), a.fivDone || !!a.fivResult, 'done' + (a.fivResult ? ` — ${a.fivResult}` : ' (result not recorded)'));
-  const chipDone = !!(a.ticks['microchip'] && a.ticks['microchip'].done);
-  if(a.needs.chip || chipDone){
-    anyPreop = true;
-    L.push(chipDone ? '- Microchip implanted' : '- Microchip: REQUIRED — not marked implanted');
-  }
   PREOP_TICKS.forEach(def0=>{
     const def = preopDefFor(a, def0); if(!def) return;
     const t = a.ticks[def.key];
-    if(t && t.done){ anyPreop = true; L.push(`- ${tickLabel(a, def)} (${t.time})${tickSub(a,def.key) ? ' — '+tickSub(a,def.key) : ''}`); }
+    if(t && t.done){ anyPreop = true; L.push(`- ${tickLabel(a, def)} (${t.time})${tickNoteSub(a,def.key) ? ' — '+tickNoteSub(a,def.key) : ''}`); }
   });
   if(isRabbit(a)){
     [['Incisors',a.rabIncisors,a.rabIncisorsTxt],['Molars',a.rabMolars,a.rabMolarsTxt]].forEach(([lbl,v,t])=>{
@@ -5218,11 +5235,9 @@ function assembleNote(a){
   if(!anyPreop) L.push('-');
   (a.customTicks||[]).forEach(ct=>{ L.push(isRecheckTick(ct) ? (ct.done ? `- ${ct.label}: ${recheckResultText(ct)} (${ct.time})` : `- ${ct.label}: not recorded`) : (ct.done ? `- ${ct.label} (${ct.time})` : `- ${ct.label}: not marked done`)); });
   // (the Comment box is deliberately NOT written into the medical note)
-  if(chipHasFullNumber(a)) L.push(`  Microchip: ${a.microchipNum}`);
-  else if(chipDone) L.push('  Microchip: implanted (number not recorded)');
   if(a.ticks['ivc'] && a.ticks['ivc'].done) L.push(`  IVC gauge: ${a.ivcGauge}`);
   if(a.ticks['intubation'] && a.ticks['intubation'].done) L.push(`  ET tube size: ${a.etTubeSize||'-'}${a.etTubeSize && /^[\d.]+$/.test(a.etTubeSize) ? 'mm' : ''}`);
-  if(a.alfaxPreMl) L.push(`  ${inductionName(a)} pre-op given: ${a.alfaxPreMl}mL`);
+  if(a.alfaxPreMl && !(a.ticks['alfax-pre']||{}).done) L.push(`  ${inductionName(a)} pre-op given: ${a.alfaxPreMl}mL`);
   L.push('');
   L.push('Surgery:');
   if(ivftOn(a)){ const ph = ivftPerHour(a); L.push(ph==null ? `IVFT: LRS at ${ivftRateKg(a)}mL/kg/hr (enter weight for the pump rate)` : `IVFT: LRS at ${ivftRateKg(a)}mL/kg/hr = ${ph}mL/hr`); } else { L.push('IVFT: not used'); }
@@ -5252,14 +5267,7 @@ function assembleNote(a){
     L.push(`BCS: ${a.bcs ? a.bcs + '/5' : '-'}`);
     L.push('');
     L.push(`Gender: ${a.sex||'-'}`);
-    L.push(`Desexing Status if known: ${a.hcDesexKnown||'-'}`);
     L.push('');
-    L.push(`WAIVERS: ${a.hcWaivers||'-'}`);
-    L.push('');
-    L.push(`Treatments: ${a.hcTreatments||'-'}`);
-    L.push('');
-    L.push(`Next step in pathway: ${a.hcNextStep||'-'}`);
-    L.push(`Procedures required: ${a.hcProcedures||'-'}`);
     L.push(`Rehoming category: ${a.rehoming||'-'}`);
     L.push('');
     L.push(`Vet/nurse: ${vetOf(a)||'-'} / ${nurseOf(a)||'-'}`);
@@ -5274,7 +5282,7 @@ function assembleNote(a){
   INTRAOP_TICKS.forEach(def=>{
     if(!intraopShown(a, def) && !(a.ticks[def.key] && a.ticks[def.key].done)) return;
     const t = a.ticks[def.key];
-    if(t && t.done){ anyIntra = true; L.push(`- ${tickLabel(a, def)} (${t.time})${def.key!=='lido-dental' && tickSub(a,def.key) ? ' — '+tickSub(a,def.key) : ''}`); }   // dental lignocaine: the whole-procedure maximum stays on the form, not in the note
+    if(t && t.done){ anyIntra = true; L.push(`- ${tickLabel(a, def)} (${t.time})${tickNoteSub(a,def.key) ? ' — '+tickNoteSub(a,def.key) : ''}`); }   // dental lignocaine: the whole-procedure maximum stays on the form, not in the note
   });
   a.intraMeds.forEach(m=>{
     if(!m.drug || !m.drug.trim()) return;
@@ -5282,7 +5290,7 @@ function assembleNote(a){
     L.push(`- ${m.drug.trim()}${m.time ? ' ('+m.time+')' : ''}`);
   });
   if(!anyIntra) L.push('-');
-  if(a.alfaxIntraMl) L.push(`  ${inductionName(a)} top-up given: ${a.alfaxIntraMl}mL`);
+  if(a.alfaxIntraMl && !(a.ticks['alfax-intra']||{}).done) L.push(`  ${inductionName(a)} top-up given: ${a.alfaxIntraMl}mL`);
   if(a.isoNotes && a.isoNotes.trim()) L.push(`  Isoflurane notes: ${a.isoNotes.trim()}`);
   if(a.vitals.length){
     L.push('  Vitals:');
@@ -5293,15 +5301,15 @@ function assembleNote(a){
   let anyEnd = false;
   POSTOP_TICKS.filter(def=>postopShown(a,def)).forEach(def=>{
     const t = a.ticks[def.key];
-    if(t && t.done){ anyEnd = true; L.push(`- ${def.label} (${t.time})${tickSub(a,def.key) ? ' — '+tickSub(a,def.key) : ''}`); }
+    if(t && t.done){ anyEnd = true; L.push(`- ${def.label} (${t.time})${tickNoteSub(a,def.key) ? ' — '+tickNoteSub(a,def.key) : ''}`); }
   });
   if(!anyEnd) L.push('-');
-  if(a.atipMl) L.push(`  Atipamezole given: ${a.atipMl}mL`);
+  if(a.atipMl && !(a.ticks['atipamezole']||{}).done) L.push(`  Atipamezole given: ${a.atipMl}mL`);
   if(a.surgComment && a.surgComment.trim()) L.push(`Surgery comment: ${a.surgComment.trim()}`);
   L.push('');
   L.push('Post-op:');
-  if(a.needs.worm) L.push(`- Worming treatment: ${a.wormGiven ? 'given' : 'REQUIRED — not marked given'}`);
-  if(a.bupRequired){
+  if(a.bupRequired && ovNum(a.bupMl)) L.push(`- Buprenorphine: ${ovNum(a.bupMl)}mL ${a.buprenorphineRoute||'IV'} (given)`);
+  else if(a.bupRequired){
     const bd = calcDoses(postWeight(a));
     L.push(`- Buprenorphine: to be given ~4 hours post-surgery via ${a.buprenorphineRoute||'IV'}${bd?` — ${bd.bupren}mL (0.02mg/kg, 300mcg/mL)`:''}`);
   }
@@ -5334,6 +5342,10 @@ function assembleNote(a){
   L.push('');
   L.push(`Waivers required: ${a.waiversRequired==='NO'?'No':'Yes'}`);
   L.push(`Waivers: ${a.waiversSelected.length ? a.waiversSelected.join(', ') : '-'}`);
+  L.push('');
+  { const rows = treatmentRows(a);
+    if(!rows.length) L.push('Treatments given: No treatment is due');
+    else { L.push('Treatments given:'); rows.forEach(r=>L.push(`- ${r.label}: ${r.done ? r.text : 'NOT DONE'}`)); } }
   L.push('');
   L.push(`Paperwork by: ${a.paperworkBy||a.aaEnteredBy||'-'}`);
   L.push(`Vet chat needed? ${a.vetChatNeeded||'-'}`);
