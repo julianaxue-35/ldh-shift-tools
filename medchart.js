@@ -1347,6 +1347,8 @@
   // a second one next to it.
   var EXISTING_ANNOTATION_RE = /^ \(\d+(?:\.\d+)?mg\/kg\)/;
 
+  var OWN_FIGURE_RE = /\(\d+(?:\.\d+)?mg\/kg\)/;
+
   // A handful of drugs are dispensed as a liquid at ONE known standard
   // concentration she never varies from, for one species — so "give 1ml"
   // with no strength/concentration stated at all can still be computed,
@@ -1446,10 +1448,13 @@
       if (!line.trim()) return line;
       var r = computeMgPerKg(line, weight, species);
       if (!r) return line;
+      var figure = '(' + formatMgPerKg(r.mgPerKg, r.decimals) + 'mg/kg)';
       var rest = line.slice(r.insertAt);
       var existing = EXISTING_ANNOTATION_RE.exec(rest);
+      // A saved chart label carries our figure later in the line: update it there rather than adding a second one.
+      if (!existing && OWN_FIGURE_RE.test(line)) return line.replace(OWN_FIGURE_RE, figure);
       var replaceEnd = existing ? r.insertAt + existing[0].length : r.insertAt;
-      return line.slice(0, r.insertAt) + ' (' + formatMgPerKg(r.mgPerKg, r.decimals) + 'mg/kg)' + line.slice(replaceEnd);
+      return line.slice(0, r.insertAt) + ' ' + figure + line.slice(replaceEnd);
     }).join('\n');
   }
 
