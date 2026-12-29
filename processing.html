@@ -507,7 +507,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-29.5';
+const APP_VERSION = '2026-12-29.7';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -2064,6 +2064,7 @@ function matchSexCode(v){
    (e.g. "Isolation", "Vet Clinic"). */
 function speciesFromLocation(loc){
   const l = (loc||'').toLowerCase();
+  if(/\b(rabbits?|bunny|bunnies|guinea\s*pigs?|ferrets?|rats?|mouse|mice|birds?|avian|exotics?|small animals?|lagomorphs?)\b/.test(l)) return 'exotic';
   if(/\b(pound|dog|puppy|canine)\b/.test(l)) return 'dog';
   if(/\b(cat|cats|feline|kitten|adoptions?|isolation|iso|fir)\b/.test(l)) return 'cat';
   return '';
@@ -2136,7 +2137,8 @@ function parseInCareInventory(aoa){
     const ageYears = parseAgeToYears(row[colMap['age']]);
     const location = String(row[colMap['shelter loc. / kennel']] ?? '');
     const shelterId = String(row[colMap['animalid']] ?? '');
-    const species = speciesFromLocation(location) || currentSpecies || '';
+    // under a rabbit / small-animal heading, a room such as Isolation must not turn it into a cat
+    const species = currentSpecies==='exotic' ? 'exotic' : (speciesFromLocation(location) || currentSpecies || '');
     const animalId = species==='dog' ? (dogTagIn(row, colMap) || shelterId) : shelterId;
     const subStatusIdx = subStatusColIdx(colMap);
     if(subStatusIdx!==-1 && isFelineSpectrumAssessment(row[subStatusIdx])){
@@ -2348,13 +2350,30 @@ function makeAnimal(r){
 }
 
 /* ---------- shift list ---------- */
+/* One room name however it was typed (dashboard "Pound 3 162", flag log "p3/162", booking "CR1-12"), so lists and
+   exports run by room and then by kennel number. */
+function roomName(text){
+  const t = String(text||'').toLowerCase().replace(/^\s*cranbourne/,'').replace(/[^a-z0-9]/g,'');
+  let m;
+  if((m = t.match(/^(?:p|pound)(\d+)$/))) return 'Pound '+m[1];
+  if((m = t.match(/^(?:cr|catroom)(\d+)$/))) return 'Cat Room '+m[1];
+  if((m = t.match(/^(?:ca|adoption|catadoptions?)(\d+)$/))) return 'Cat Adoptions '+m[1];
+  if(/^(fir|firroom|felineintake|felineintakeroom)$/.test(t)) return 'Feline Intake Room';
+  if(/^(iso|isolation|catisolation|catisolationward)$/.test(t)) return 'Cat Isolation ward';
+  if(/^(rr|rabbit|rabbits|rabbitroom)$/.test(t)) return 'Rabbit Room';
+  return '';
+}
 function parseLocation(loc){
-  loc = (loc||'').trim();
+  loc = String(loc||'').trim();
+  if(!loc) return {room:'No location', num:Infinity};
+  // "<room> / <kennel>" first, so "Pound 3 162" is Pound 3 kennel 162 and not room 3162
+  const sep = loc.match(/^(.*?)\s*[\/\u2013-]\s*(\d+)[A-Za-z]?\s*$/) || loc.match(/^(.*\S)\s+(\d+)[A-Za-z]?$/);
+  if(sep && roomName(sep[1])) return {room:roomName(sep[1]), num:parseInt(sep[2],10)};
+  if(loc.indexOf('/')===-1 && roomName(loc)) return {room:roomName(loc), num:Infinity};            // a room with no kennel number
   const idx = loc.lastIndexOf('/');
-  if(idx===-1) return {room: loc || 'No location', num: Infinity};
-  const room = loc.slice(0, idx).trim();
+  if(idx===-1) return {room: loc, num: Infinity};
   const numMatch = loc.slice(idx+1).match(/\d+/);
-  return {room: room || 'No location', num: numMatch ? parseInt(numMatch[0],10) : Infinity};
+  return {room: loc.slice(0, idx).trim() || 'No location', num: numMatch ? parseInt(numMatch[0],10) : Infinity};
 }
 /* Due date is stored as a display string (e.g. "12 Sep 2026" from
    fmtExcelDate, but user-editable via the plain-text input), so parse it
@@ -2382,10 +2401,10 @@ function isPriorityDue(dueDateStr){
 function sortedAnimals(){
   return [...state.animals].sort((a,b)=>{
     const la = parseLocation(a.location), lb = parseLocation(b.location);
-    if(la.room !== lb.room) return la.room.localeCompare(lb.room);
+    if(la.room !== lb.room) return la.room.localeCompare(lb.room, undefined, {numeric:true});
     const da = parseDueDate(a.dueDate), db = parseDueDate(b.dueDate);
     if(da !== db) return da - db;
-    return la.num - lb.num;
+    return la.num === lb.num ? 0 : la.num - lb.num;
   });
 }
 
@@ -3508,7 +3527,7 @@ function bindExamForm(a){
     a.location = locationEl.value.trim(); DashSync.rekey(a, 'processing');
     // cat rooms, adoption and isolation are cats; pound is dogs
     const sp = speciesFromLocation(a.location);
-    if(sp && a.species !== sp){ a.species = sp; const spEl = document.getElementById('fld_species'); if(spEl) spEl.value = sp; }
+    if(sp && a.species !== sp && a.species !== 'exotic'){ a.species = sp; const spEl = document.getElementById('fld_species'); if(spEl) spEl.value = sp; }
     refreshNote(a); saveShift();
   });
   const dupBtn = document.getElementById('duplicateBtn');

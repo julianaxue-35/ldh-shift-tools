@@ -729,7 +729,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-29.5';
+const APP_VERSION = '2026-12-29.7';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -1420,6 +1420,7 @@ function normaliseRoomToken(loc){
    Needed so the right species is reflected when medication is worked out. */
 function speciesFromLocation(loc){
   const l = (loc||'').toLowerCase();
+  if(/\b(rabbits?|bunny|bunnies|guinea\s*pigs?|ferrets?|rats?|mouse|mice|birds?|avian|exotics?|small animals?|lagomorphs?)\b/.test(l)) return 'exotic';
   if(/\b(pound|dog|puppy|canine)\b/.test(l)) return 'dog';
   if(/\b(cat|cats|feline|kitten|adoptions?|isolation|iso|fir)\b/.test(l)) return 'cat';
   return '';
@@ -1843,6 +1844,7 @@ function renderParsedFlagTable(rows){
         <option value="" ${!r.species?'selected':''}>-</option>
         <option value="cat" ${r.species==='cat'?'selected':''}>Cat</option>
         <option value="dog" ${r.species==='dog'?'selected':''}>Dog</option>
+        <option value="exotic" ${r.species==='exotic'?'selected':''}>Exotic</option>
       </select></td>
       <td data-label="ID"><input data-i="${i}" data-f="animalId" value="${esc(r.animalId)}"></td>
       <td data-label="Location"><input data-i="${i}" data-f="location" value="${esc(r.location)}"></td>
@@ -1955,19 +1957,36 @@ function makeAnimal(r){
 }
 
 /* ---------- shift list ---------- */
+/* One room name however it was typed (dashboard "Pound 3 162", flag log "p3/162", booking "CR1-12"), so lists and
+   exports run by room and then by kennel number. */
+function roomName(text){
+  const t = String(text||'').toLowerCase().replace(/^\s*cranbourne/,'').replace(/[^a-z0-9]/g,'');
+  let m;
+  if((m = t.match(/^(?:p|pound)(\d+)$/))) return 'Pound '+m[1];
+  if((m = t.match(/^(?:cr|catroom)(\d+)$/))) return 'Cat Room '+m[1];
+  if((m = t.match(/^(?:ca|adoption|catadoptions?)(\d+)$/))) return 'Cat Adoptions '+m[1];
+  if(/^(fir|firroom|felineintake|felineintakeroom)$/.test(t)) return 'Feline Intake Room';
+  if(/^(iso|isolation|catisolation|catisolationward)$/.test(t)) return 'Cat Isolation ward';
+  if(/^(rr|rabbit|rabbits|rabbitroom)$/.test(t)) return 'Rabbit Room';
+  return '';
+}
 function parseLocation(loc){
-  loc = (loc||'').trim();
+  loc = String(loc||'').trim();
+  if(!loc) return {room:'No location', num:Infinity};
+  // "<room> / <kennel>" first, so "Pound 3 162" is Pound 3 kennel 162 and not room 3162
+  const sep = loc.match(/^(.*?)\s*[\/\u2013-]\s*(\d+)[A-Za-z]?\s*$/) || loc.match(/^(.*\S)\s+(\d+)[A-Za-z]?$/);
+  if(sep && roomName(sep[1])) return {room:roomName(sep[1]), num:parseInt(sep[2],10)};
+  if(loc.indexOf('/')===-1 && roomName(loc)) return {room:roomName(loc), num:Infinity};            // a room with no kennel number
   const idx = loc.lastIndexOf('/');
-  if(idx===-1) return {room: loc || 'No location', num: Infinity};
-  const room = loc.slice(0, idx).trim();
+  if(idx===-1) return {room: loc, num: Infinity};
   const numMatch = loc.slice(idx+1).match(/\d+/);
-  return {room: room || 'No location', num: numMatch ? parseInt(numMatch[0],10) : Infinity};
+  return {room: loc.slice(0, idx).trim() || 'No location', num: numMatch ? parseInt(numMatch[0],10) : Infinity};
 }
 function sortedAnimals(){
   return [...state.animals].sort((a,b)=>{
     const la = parseLocation(a.location), lb = parseLocation(b.location);
-    if(la.room !== lb.room) return la.room.localeCompare(lb.room);
-    return la.num - lb.num;
+    if(la.room !== lb.room) return la.room.localeCompare(lb.room, undefined, {numeric:true});
+    return la.num === lb.num ? 0 : la.num - lb.num;
   });
 }
 
@@ -1989,7 +2008,7 @@ function groupedListHtml(animals){
     const cards = byRoom.get(room).map(a=>`
     <div class="animal-card">
       <div class="info">
-        <b>${a.species==='cat'?'🐱 ':a.species==='dog'?'🐶 ':''}${a.flagged ? '<span title="Flagged by an AA today">🚩</span> ' : ''}${esc(a.animalId||'(no ID)')}</b>
+        <b>${a.species==='cat'?'🐱 ':a.species==='dog'?'🐶 ':a.species==='exotic'?'🐰 ':''}${a.flagged ? '<span title="Flagged by an AA today">🚩</span> ' : ''}${esc(a.animalId||'(no ID)')}</b>
         <div class="sub">${esc(a.location||'no location')} &middot; ${esc(a.weight||'-')}</div>
       </div>
       <div>
@@ -2605,7 +2624,7 @@ const PE_FIELDS_FULL = [
   {key:'skin', label:'Skin'}, {key:'heart', label:'Heart', special:'heart'}, {key:'lungs', label:'Lungs'}, {key:'abdomen', label:'Abdomen'},
   {key:'ortho', label:'Ortho'}, {key:'neuro', label:'Neurological'}
 ];
-function peSpeciesOf(a){ return a.peSpecies || ((a.species==='cat'||a.species==='dog') ? a.species : ''); }
+function peSpeciesOf(a){ return a.peSpecies || (['cat','dog','exotic'].includes(a.species) ? a.species : ''); }
 function examinationPeHtml(a){
   const sp = peSpeciesOf(a);
   let h = `<div class="pe-field"><div class="lbl">Physical examination</div>
@@ -2820,7 +2839,7 @@ function bind28DayExamForm(a){
 }
 function speciesSelectHtml(a){
   return `<select class="plain" id="fld_species" style="width:100%">
-    <option value="" ${!a.species?'selected':''}>-</option><option value="cat" ${a.species==='cat'?'selected':''}>Cat</option><option value="dog" ${a.species==='dog'?'selected':''}>Dog</option>
+    <option value="" ${!a.species?'selected':''}>-</option><option value="cat" ${a.species==='cat'?'selected':''}>Cat</option><option value="dog" ${a.species==='dog'?'selected':''}>Dog</option><option value="exotic" ${a.species==='exotic'?'selected':''}>Exotic</option>
   </select>`;
 }
 function examFormHtml(a){
@@ -2992,7 +3011,7 @@ function bindExamForm(a){
     alert(`Added ${n} cop${n===1?'y':'ies'} to the Shift List. Open each one and fill in its Animal ID and weight.`);
   });
   const tplEl = document.getElementById('fld_examTemplate');
-  if(tplEl) tplEl.addEventListener('change', ()=>{ a.template = tplEl.value; if(a.template==='pe' && !a.peSpecies) a.peSpecies = (a.species==='cat'||a.species==='dog') ? a.species : ''; saveShift(); openExam(a.id); });
+  if(tplEl) tplEl.addEventListener('change', ()=>{ a.template = tplEl.value; if(a.template==='pe' && !a.peSpecies) a.peSpecies = ['cat','dog','exotic'].includes(a.species) ? a.species : ''; saveShift(); openExam(a.id); });
   if(a.template==='28day') bind28DayExamForm(a);
   if(a.template==='pe') bindPeExamForm(a);
   const map = {animalId:'fld_animalId', location:'fld_location', weight:'fld_weight', sex:'fld_sex', plan:'fld_plan'};
@@ -3013,7 +3032,7 @@ function bindExamForm(a){
       }
       if(k==='location'){
         const sp = speciesFromLocation(a.location);
-        if(sp && a.species !== sp){ a.species = sp; const spEl = document.getElementById('fld_species'); if(spEl) spEl.value = sp; renderShiftList(); }
+        if(sp && a.species !== sp && a.species !== 'exotic'){ a.species = sp; const spEl = document.getElementById('fld_species'); if(spEl) spEl.value = sp; renderShiftList(); }
       }
       if(k==='animalId' || k==='location'){
         // keep the dashboard in step; another visit of the same animal on the list may still own the old case
