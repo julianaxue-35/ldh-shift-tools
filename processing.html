@@ -507,7 +507,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-29.3';
+const APP_VERSION = '2026-12-29.5';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -1620,6 +1620,32 @@ function reflowMedText(text){
   });
   return result.join('\n').replace(/\n{3,}/g,'\n\n').trim();
 }
+// What each field says on a visual check when nothing abnormal is typed: only what can be seen without handling.
+const VISUAL_28 = {
+  eyes:'No discharge or redness seen', nose:'No discharge seen',
+  ears:'No head shaking, scratching, redness or discharge noted in the outer pinna',
+  skin:'No visible lesions or hair loss', lungs:'Breathing visually appeared normal',
+  abdomen:'Not palpated; no visible distension', ortho:'Walking normally, no visible lameness',
+  neuro:'No abnormalities in gait or behaviour seen'
+};
+// Demeanour, eating, urinating and defecating: the same fields as Sick & Injured.
+function exam28(a){
+  if(!a.exam28) a.exam28 = {demeanour:'', eating:'', urinating:'', defecating:'', free:''};
+  return a.exam28;
+}
+// A grade she has picked; the untouched default 0 does not count on a visual check.
+function teethGraded(a){ return !!a.dental.gradeSet || (!!a.dental.grade && a.dental.grade !== '0'); }
+function demeanour28Html(a){
+  const x = exam28(a);
+  const btns = (key, vals, abn)=> vals.map(v=>`<button type="button" class="opt-btn ${x[key]===v?'selected':''}${v===abn?' abn':''}" data-x28="${key}" data-val="${v}">${v}</button>`).join('');
+  const row = (label, inner)=> `<div style="margin-bottom:8px"><span style="font-size:11px;color:var(--ink-soft);display:block;margin-bottom:4px">${label}</span>${inner}</div>`;
+  return row('Demeanour', `<div class="opts">${btns('demeanour', ['BAR','QAR'])}</div>`)
+    + row('Behaviour comments', `<textarea class="free-input" id="fld_behaviour28" placeholder="e.g. hides at back of kennel, growls when approached, settles quickly">${esc(a.behaviour||'')}</textarea>`)
+    + row('Eating', `<div class="opts">${btns('eating', ['0','1','2','3'])}</div>`)
+    + row('Urinating', `<div class="opts">${btns('urinating', ['Yes','No'], 'No')}</div>`)
+    + row('Defecating', `<select class="plain" id="fld_defecating28" style="width:100%"><option value="">-</option>${['0','1','2','3','4','5','6','7'].map(v=>`<option value="${v}" ${x.defecating===v?'selected':''}>${v}</option>`).join('')}</select>`)
+    + `<textarea class="free-input" id="fld_examfree28" placeholder="Other findings...">${esc(x.free||'')}</textarea>`;
+}
 function add28DayAnimal(){
   const a = makeAnimal({animalId:'', location:'', dueDate:'', species:'dog', ageYears:'', sex:''});
   a.template = '28day';
@@ -1634,14 +1660,16 @@ function examination28DayHtml(a){
     <button type="button" class="opt-btn ${a.visualOnly?'selected abn':''}" data-visualonly="1">Visual check only — not safely handleable</button>
   </div>`;
   if(a.visualOnly){
-    h += `<div class="warn" style="margin-bottom:10px">Visual exam only recorded below — fill in what you can observe without handling; leave the rest as NSF/blank.</div>`;
+    h += `<div class="warn" style="margin-bottom:10px">Visual check: each field already says what can be seen without handling. Type in any box to record an abnormality instead.</div>`;
   }
+  h += demeanour28Html(a);
   PE_FIELDS_28DAY.forEach(f=>{
     if(f.special==='teeth'){
       h += `<div class="pe-field" style="margin-top:10px"><div class="lbl">Teeth</div><div class="opts">`;
       ['0','1','2','3','4'].forEach(g=>{
-        h += `<button type="button" class="opt-btn ${a.dental.grade===g?'selected':''}" data-dentalgrade="${g}">${g}</button>`;
+        h += `<button type="button" class="opt-btn ${a.dental.grade===g && (!a.visualOnly || teethGraded(a))?'selected':''}" data-dentalgrade="${g}">${g}</button>`;
       });
+      if(a.visualOnly && !teethGraded(a)) h += `<span style="font-size:12px;color:var(--ink-soft);font-style:italic">Not examined</span>`;
       h += `</div><textarea class="free-input" id="dental_desc" placeholder="Description (optional)...">${esc(a.dental.desc)}</textarea></div>`;
       return;
     }
@@ -1649,7 +1677,7 @@ function examination28DayHtml(a){
       const normal = !a.heart.murmur && !a.heart.gallop;
       h += `<div class="pe-field" style="margin-top:10px"><div class="lbl">Heart</div>
         <div class="opts">
-          <button type="button" class="opt-btn ${normal?'selected':''}" data-heartnormal="1">Normal heart sounds</button>
+          <button type="button" class="opt-btn ${normal?'selected':''}" data-heartnormal="1">${a.visualOnly?'Not auscultated (visual check)':'Normal heart sounds'}</button>
           <button type="button" class="opt-btn ${a.heart.murmur?'selected abn':''}" data-heartmurmur="1">Heart murmur</button>
           <button type="button" class="opt-btn ${a.heart.gallop?'selected abn':''}" data-heartgallop="1">Gallop rhythm</button>
         </div>`;
@@ -1663,9 +1691,9 @@ function examination28DayHtml(a){
       h += `<textarea class="free-input" id="heart_free" placeholder="Additional cardiovascular notes (optional)...">${esc(a.heart.free||'')}</textarea></div>`;
       return;
     }
-    const isNsf = a.nsf[f.key] !== false;
+    const isNsf = a.nsf[f.key] !== false && !String(a.notes[f.key]||'').trim();
     h += `<div class="pe-field" style="margin-top:10px"><div class="lbl">${f.label}</div>
-      <button type="button" class="opt-btn ${isNsf?'selected':''}" data-nsfkey="${f.key}">NSF</button>
+      <button type="button" class="opt-btn ${isNsf?'selected':''}" data-nsfkey="${f.key}">${a.visualOnly ? VISUAL_28[f.key] : 'NSF'}</button>
       <textarea class="free-input" data-noteskey="${f.key}" placeholder="Notes (optional)...">${esc(a.notes[f.key]||'')}</textarea></div>`;
   });
   h += `<div class="pe-field" style="margin-top:10px"><div class="lbl">Desexing status</div>
@@ -1691,7 +1719,7 @@ function examination28DayHtml(a){
   }
   h += `</div>`;
   h += `<div class="pe-field"><div class="lbl">BCS</div>
-      <input class="plain" id="fld_bcs28" style="width:100%" value="${esc(a.bcs)}" placeholder="BCS /5"></div></div>`;
+      <input class="plain" id="fld_bcs28" style="width:100%" value="${esc(a.bcs)}" placeholder="${a.visualOnly?'BCS /5 (visual estimate)':'BCS /5'}"></div></div>`;
   return h;
 }
 function examFormHtml28(a){
@@ -1768,6 +1796,14 @@ function bindExamForm28(a){
   }
   const sexEl = document.getElementById('fld_sex28');
   if(sexEl) sexEl.addEventListener('change', ()=>{ a.sex = sexEl.value; saveShift(); openExam(a.id); });
+  bindText('fld_behaviour28', v=>{ a.behaviour = v; });
+  bindText('fld_examfree28', v=>{ exam28(a).free = v; }, {reflow: reflowFreeText});
+  body.querySelectorAll('[data-x28]').forEach(btn=> btn.addEventListener('click', ()=>{
+    const x = exam28(a), k = btn.dataset.x28; x[k] = x[k]===btn.dataset.val ? '' : btn.dataset.val;
+    saveShift(); openExam(a.id);
+  }));
+  const defEl = document.getElementById('fld_defecating28');
+  if(defEl) defEl.addEventListener('change', ()=>{ exam28(a).defecating = defEl.value; refreshNote(a); saveShift(); });
   bindText('fld_history28', v=>{ a.history = v; }, {reflow: reflowFreeText});
   bindText('fld_curmed28', v=>{ a.curMed28 = v; }, {annotate:true, reflow: reflowMedText});
   bindText('fld_assess28', v=>{ a.assess28 = v; }, {reflow: reflowFreeText});
@@ -1789,7 +1825,9 @@ function bindExamForm28(a){
     dentalDesc.addEventListener('change', ()=>{ a.dental.desc = dentalDesc.value; refreshNote(a); saveShift(); });
   }
   body.querySelectorAll('[data-dentalgrade]').forEach(btn=>{
-    btn.addEventListener('click', ()=>{ a.dental.grade = btn.dataset.dentalgrade; saveShift(); openExam(a.id); });
+    btn.addEventListener('click', ()=>{ // tapping the chosen grade again on a visual check goes back to "Not examined"
+      const off = a.visualOnly && teethGraded(a) && a.dental.grade===btn.dataset.dentalgrade;
+      a.dental.grade = off ? '0' : btn.dataset.dentalgrade; a.dental.gradeSet = !off; saveShift(); openExam(a.id); });
   });
   const heartFree = document.getElementById('heart_free');
   if(heartFree){
@@ -1810,7 +1848,10 @@ function bindExamForm28(a){
   });
   body.querySelectorAll('[data-noteskey]').forEach(el=>{
     const k = el.dataset.noteskey;
-    el.addEventListener('input', ()=>{ a.notes[k] = el.value; refreshNote(a); });
+    el.addEventListener('input', ()=>{
+      a.notes[k] = el.value; a.nsf[k] = !el.value.trim(); refreshNote(a);
+      const b = body.querySelector(`[data-nsfkey="${k}"]`); if(b) b.classList.toggle('selected', a.nsf[k]);
+    });
     el.addEventListener('change', ()=>{ a.notes[k] = el.value; refreshNote(a); saveShift(); });
   });
   const desexEl = document.getElementById('fld_desex28');
@@ -1860,24 +1901,37 @@ function assembleNote28(a){
   L.push('');
   L.push('Examination:');
   if(a.visualOnly) L.push('VISUAL CHECK ONLY — not safely handleable.');
+  const x = exam28(a);
+  L.push(`Demeanour: ${x.demeanour||'-'}`);
+  if(a.behaviour && a.behaviour.trim()) L.push(`Behaviour comments: ${a.behaviour.trim()}`);
+  const scores = [];
+  if(x.eating) scores.push('Eating '+x.eating+'/3');
+  if(x.urinating) scores.push('Urinating: '+x.urinating);
+  if(x.defecating) scores.push('Defecating '+x.defecating+'/7');
+  if(scores.length) L.push(scores.join(', '));
+  if(x.free && x.free.trim()) L.push(reflowFreeText(x.free.trim()));
   L.push(`Desexing status: ${a.desex||'-'}`);
   PE_FIELDS_28DAY.forEach(f=>{
-    if(f.special==='teeth'){ L.push(`Teeth: Dental Grade ${a.dental.grade||'0'}/4  ${a.dental.desc||''}`); return; }
+    if(f.special==='teeth'){
+      if(a.visualOnly && !teethGraded(a)){ L.push(`Teeth: ${a.dental.desc && a.dental.desc.trim() ? a.dental.desc.trim() : 'Not examined'}`); return; }
+      L.push(`Teeth: Dental Grade ${a.dental.grade||'0'}/4  ${a.dental.desc||''}`); return;
+    }
     if(f.special==='heart'){
       const parts=[];
       if(a.heart.murmur) parts.push('Murmur'+(a.heart.grade?` (${a.heart.grade})`:''));
       if(a.heart.gallop) parts.push('Gallop rhythm');
-      if(!parts.length) parts.push('Normal heart sounds');
+      if(!parts.length) parts.push(a.visualOnly ? 'Auscultation not performed (visual check only)' : 'Normal heart sounds');
       if(a.heart.free && a.heart.free.trim()) parts.push(a.heart.free.trim());
       L.push(`Heart: ${parts.join(', ')}`);
       return;
     }
-    const isNsf = a.nsf[f.key] !== false;
-    L.push(`${f.label}: ${isNsf ? 'NSF' : (a.notes[f.key]||'-')}`);
+    const typed = String(a.notes[f.key]||'').trim();
+    const isNsf = !typed && a.nsf[f.key] !== false;
+    L.push(`${f.label}: ${typed || (isNsf ? (a.visualOnly ? VISUAL_28[f.key] : 'NSF') : '-')}`);
   });
   if(a.sex==='M') L.push(`Testes: ${a.desex==='DESEXED' ? 'Desexed' : (a.testes||'-')}`);
   else if(a.sex==='F') L.push(`Pregnant: ${a.pregnant||'-'}`);
-  L.push(`BCS: ${a.bcs||'-'}`);
+  L.push(`BCS: ${a.bcs ? a.bcs + (a.visualOnly ? ' (visual estimate)' : '') : '-'}`);
   L.push('');
   L.push('Assessment:');
   L.push(a.assess28 && a.assess28.trim() ? reflowFreeText(a.assess28.trim()) : '-');
