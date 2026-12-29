@@ -806,6 +806,7 @@
     }
   }
   function saveCharts(list) {
+    if (nurseTool && global.setTimeout) global.setTimeout(renderNursePending, 0);
     // Snapshot whatever was there immediately before overwriting it, so a
     // future corrupted read can be recovered from.
     var prevRaw = localStorage.getItem(STORAGE_KEY);
@@ -897,13 +898,82 @@
     if (!id || !labels.length) return Promise.resolve(false);
     nurseSending[chart.id] = true;
     var sig = nurseLabelSig(chart);
-    var fail = function (msg) { aaPatchChart(chart.id, { nurseLabelErr: msg }); return false; };
+    var saved = loadCharts().some(function (c) { return c.id === chart.id; });
+    var fail = function (msg) {
+      if (saved) aaPatchChart(chart.id, { nurseLabelErr: msg });
+      else keepUnsaved(chart, msg);   // "Send label only": there is no saved chart to hold the failure
+      return false;
+    };
     return Promise.resolve().then(function () {
       return global.LDHSync.fetch({ method: 'POST', body: JSON.stringify({ nurse_label: { animal_id: id, location: chart.location || 'Location TBC', sent_by: chart.vetInCharge || '', labels: labels } }) });
     }).then(function (res) {
       if (res && res.ok) { aaPatchChart(chart.id, { nurseLabelSentAt: new Date().toISOString(), nurseLabelSig: sig, nurseLabelErr: '' }); return true; }
       return fail(res && res.status === 400 ? 'the dashboard did not accept it' : 'could not reach the dashboard');
-    }, function () { return fail('no connection'); }).then(function (ok) { delete nurseSending[chart.id]; return ok; });
+    }, function () { return fail('no connection'); }).then(function (ok) {
+      delete nurseSending[chart.id];
+      if (ok) dropUnsaved(chart);
+      renderNursePending();
+      return ok;
+    });
+  }
+
+  // ---------- anything that did not reach the nurses, listed for Resend (2026-12-29) ----------
+  // Separate from the Admission AA share: shows whether or not Share is on.
+  var UNSENT_KEY = 'ldh_nurse_unsent_v1', NURSE_PENDING_DAYS = 3, nurseTool = '';
+  function loadUnsaved() { try { var l = JSON.parse(localStorage.getItem(UNSENT_KEY) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
+  function sameSend(a, b) { return a.sourceTool === b.sourceTool && String(a.animalId).trim() === String(b.animalId).trim(); }
+  function keepUnsaved(chart, msg) {
+    var list = loadUnsaved().filter(function (c) { return !sameSend(c, chart); });
+    list.push(Object.assign({}, chart, { nurseLabelErr: msg }));
+    try { localStorage.setItem(UNSENT_KEY, JSON.stringify(list.slice(-30))); } catch (e) { /* the alert already told her */ }
+  }
+  function dropUnsaved(chart) {
+    var list = loadUnsaved(), left = list.filter(function (c) { return !sameSend(c, chart); });
+    if (left.length !== list.length) try { localStorage.setItem(UNSENT_KEY, JSON.stringify(left)); } catch (e) { /* display only */ }
+  }
+  function nursePending(tool) {
+    var since = Date.now() - NURSE_PENDING_DAYS * 86400000, out = [];
+    var recent = function (c) { return c.sourceTool === tool && String(c.animalId || '').trim() && new Date(c.createdAt).getTime() >= since; };
+    loadCharts().filter(recent).forEach(function (c) {
+      var ls = nurseLabelStatus(c), cs = nurseChartStatus(c);
+      if (nurseLabels(c).length && (c.nurseLabelErr || ls === 'stale')) out.push({ chart: c, kind: 'label', why: ls === 'stale' && !c.nurseLabelErr ? 'changed since sent' : 'NOT SENT: ' + c.nurseLabelErr });
+      if (c.nurseChartErr || cs === 'stale') out.push({ chart: c, kind: 'chart', why: cs === 'stale' && !c.nurseChartErr ? 'changed since sent' : 'NOT SENT: ' + c.nurseChartErr });
+    });
+    var savedNow = loadCharts();
+    loadUnsaved().filter(recent).forEach(function (c) {
+      if (savedNow.some(function (s) { return sameSend(s, c) && s.nurseLabelErr; })) return;   // already listed from the saved chart
+      out.push({ chart: c, kind: 'label', why: 'NOT SENT: ' + c.nurseLabelErr });
+    });
+    return out;
+  }
+  function nursePendingName(p) { return p.kind === 'label' ? 'label to the Welfare nurse' : 'chart for the nurses to print'; }
+  function renderNursePending() {
+    var box = global.document && global.document.getElementById('nursePendingList');
+    if (!box || !nurseTool) return;
+    var items = nursePending(nurseTool);
+    box.innerHTML = !items.length ? '' : '<div style="font-weight:600;font-size:13px;margin-top:10px;color:#c0392b">Not sent to the nurses</div>' + items.map(function (p) {
+      return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)"><span><b>' + escH(p.chart.animalId) + '</b> \u2014 ' + nursePendingName(p) + ' \u2014 ' + escH(p.why) +
+        '</span><button type="button" class="btn small" data-nurseresend="' + escH(p.chart.id) + '" data-kind="' + p.kind + '">Resend</button></div>';
+    }).join('');
+  }
+  function nursePendingEndHtml(tool) {
+    var items = nursePending(tool);
+    if (!items.length) return '';
+    return '<p style="margin-top:12px;color:#c0392b"><b>Not sent to the nurses</b> (press Resend in the Share card):</p>' + items.map(function (p) {
+      return '<div style="padding:6px 0;border-top:1px solid var(--line)">\u274c <b>' + escH(p.chart.animalId) + '</b> \u2014 ' + nursePendingName(p) + ': ' + escH(p.why) + '</div>';
+    }).join('');
+  }
+  function initNursePending(tool) {
+    nurseTool = tool;
+    var box = global.document.getElementById('nursePendingList');
+    if (box) box.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-nurseresend]'); if (!b) return;
+      var item = nursePending(tool).filter(function (p) { return p.chart.id === b.dataset.nurseresend && p.kind === b.dataset.kind; })[0];
+      if (!item) return;
+      b.disabled = true; b.textContent = 'Sending\u2026';
+      (item.kind === 'label' ? sendLabelsToNurse(item.chart) : sendChartToNurse(item.chart)).then(function () { renderNursePending(); refreshNursePanels(); });
+    });
+    renderNursePending();
   }
 
   // ---------- the whole chart, sent to the nurses to PRINT (2026-11-11) ----------
@@ -942,7 +1012,7 @@
           if (res && res.ok) { aaPatchChart(chart.id, { nurseChartSentAt: new Date().toISOString(), nurseChartSig: sig, nurseChartErr: '' }); return true; }
           return fail(res && res.status === 400 ? 'the dashboard did not accept it' : 'could not reach the dashboard');
         }, function () { return fail('no connection'); });
-    }, function () { return fail("couldn't build the Excel chart"); }).then(function (ok) { delete nurseChartSending[chart.id]; return ok; }, function () { delete nurseChartSending[chart.id]; return false; });
+    }, function () { return fail("couldn't build the Excel chart"); }).then(function (ok) { delete nurseChartSending[chart.id]; renderNursePending(); return ok; }, function () { delete nurseChartSending[chart.id]; renderNursePending(); return false; });
   }
 
   // ---------- "Send to nurse" panel on the tool pages (2026-10-22) ----------
@@ -1606,6 +1676,7 @@
     aaCharts: aaCharts,
     aaChartsToSend: aaChartsToSend,
     aaSendChart: aaSendChart,
+    initNursePending: initNursePending, nursePendingEndHtml: nursePendingEndHtml,
     nurseLabelText: nurseLabelText, nurseLabels: nurseLabels, nurseLabelStatus: nurseLabelStatus, nurseLabelBadge: nurseLabelBadge, sendLabelsToNurse: sendLabelsToNurse, sendChartToNurse: sendChartToNurse, nurseChartStatus: nurseChartStatus, nurseChartBadge: nurseChartBadge, nurseChartSig: nurseChartSig, refreshNursePanels: refreshNursePanels, nursePanelHtml: nursePanelHtml,
     aaCatchUp: aaCatchUp,
     aaIsSending: function (id) { return !!aaSendingCharts[id]; },
