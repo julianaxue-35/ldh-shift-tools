@@ -727,7 +727,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-29.1';
+const APP_VERSION = '2026-12-29.2';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -1456,9 +1456,15 @@ function addUniqueReminder(existing, label){
   }
 }
 
+// The animal this row belongs to, when every visit of it on the list is already finished.
+function finishedMatch(r){
+  const a = findExistingAnimal(r.animalId, r.shelterId);
+  return a && (a.registered || a.doneElsewhere) ? a : null;
+}
 /* Adds a Vet Reminder Report row, merging into an existing animal (matched by
    ID) if one is already in the shift — e.g. from a previously-imported flag. */
 function addOrMergeFromRecheck(r){
+  if(finishedMatch(r)) return;   // a later import never touches an animal already done
   const existing = findExistingAnimal(r.animalId, r.shelterId);
   if(!existing){ state.animals.push(makeAnimal(r)); return; }
   if(r.shelterId){
@@ -1493,12 +1499,9 @@ function addOrMergeFromRecheck(r){
   // ignored (it duplicated Treatment).
   const importedCurrentMed = importedTreatment;
   if(importedCurrentMed && !existing.currentMed) existing.currentMed = importedCurrentMed;
-  if(importedTreatment && !existing.treatment){ existing.treatment = importedTreatment; }
-  else if(medLines.length){
-    const bare = s=> s.replace(/ ?\(\d+(?:\.\d+)?mg\/kg\)/g, '');
-    medLines.forEach(ml=>{ if(!bare(existing.treatment).includes(bare(ml))) existing.treatment = existing.treatment ? existing.treatment+'\n'+ml : ml; });
-  }
-  if(!existing.registered) addMgPerKg(existing);
+  // Treatment already on the record (typed or imported earlier) is left as it is.
+  if(importedTreatment && !existing.treatment) existing.treatment = importedTreatment;
+  addMgPerKg(existing);
   assessmentLines.forEach(line=>{
     const {text:t, ddx} = problemFromLine(line);
     if(!existing.assessment.some(p=>p.text===t)){
@@ -1509,7 +1512,7 @@ function addOrMergeFromRecheck(r){
   existing.lastConsultDate = sections.date || existing.lastConsultDate;
   (r.otherReminders||[]).forEach(t=> addUniqueReminder(existing, t));
   const matchedPathway = matchPathway(sections.pathway);
-  if(matchedPathway) existing.pathway = matchedPathway;
+  if(matchedPathway && !existing.pathway) existing.pathway = matchedPathway;
   const importedPlan = reflowFreeText(stripTrailingInitials(sections.pathway));
   if(importedPlan && !existing.plan) existing.plan = importedPlan;
 }
@@ -1692,8 +1695,8 @@ function renderParsedTable(rows){
       dupBadge = ` <span style="color:var(--rust);font-size:11px">(consult ${idSeen[k]} of ${idCounts[k]})</span>`;
     }
     html += `<tr>
-      <td data-label="Include"><input type="checkbox" class="parsedRowChk" data-i="${i}" ${r._checked?'checked':''}></td>
-      <td data-label="ID"><input data-i="${i}" data-f="animalId" value="${esc(r.animalId)}">${dupBadge}</td>
+      <td data-label="Include"><input type="checkbox" class="parsedRowChk" data-i="${i}" ${finishedMatch(r)?'disabled':r._checked?'checked':''}></td>
+      <td data-label="ID"><input data-i="${i}" data-f="animalId" value="${esc(r.animalId)}">${dupBadge}${finishedMatch(r)?' <span style="color:var(--rust);font-size:11px">already done, will be skipped</span>':''}</td>
       <td data-label="Location"><input data-i="${i}" data-f="location" value="${esc(r.location)}"></td>
       <td data-label="Weight"><input data-i="${i}" data-f="weight" value="${esc(r.weight)}"></td>
     </tr>`;
@@ -1710,8 +1713,8 @@ function renderParsedTable(rows){
   function confirmAdd(){
     if(!checkStaleShiftBeforeAdd()) return;
     const allRows = rows;
-    rows = rows.filter(r=>r._checked!==false);
-    if(!rows.length){ rows = allRows; alert('Select at least one animal to add.'); return; }
+    rows = rows.filter(r=>r._checked!==false && !finishedMatch(r));
+    if(!rows.length){ rows = allRows; alert('Nothing to add: select at least one animal that is not already done.'); return; }
     /* Same Animal ID can legitimately appear more than once in this same
        batch (two distinct active reminders) — each becomes its own consult
        card rather than the second one merging into the first, which is
