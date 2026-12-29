@@ -507,7 +507,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-29.5';
+const APP_VERSION = '2026-12-29.6';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -2064,6 +2064,7 @@ function matchSexCode(v){
    (e.g. "Isolation", "Vet Clinic"). */
 function speciesFromLocation(loc){
   const l = (loc||'').toLowerCase();
+  if(/\b(rabbits?|bunny|bunnies|guinea\s*pigs?|ferrets?|rats?|mouse|mice|birds?|avian|exotics?|small animals?|lagomorphs?)\b/.test(l)) return 'exotic';
   if(/\b(pound|dog|puppy|canine)\b/.test(l)) return 'dog';
   if(/\b(cat|cats|feline|kitten|adoptions?|isolation|iso|fir)\b/.test(l)) return 'cat';
   return '';
@@ -2136,7 +2137,8 @@ function parseInCareInventory(aoa){
     const ageYears = parseAgeToYears(row[colMap['age']]);
     const location = String(row[colMap['shelter loc. / kennel']] ?? '');
     const shelterId = String(row[colMap['animalid']] ?? '');
-    const species = speciesFromLocation(location) || currentSpecies || '';
+    // under a rabbit / small-animal heading, a room such as Isolation must not turn it into a cat
+    const species = currentSpecies==='exotic' ? 'exotic' : (speciesFromLocation(location) || currentSpecies || '');
     const animalId = species==='dog' ? (dogTagIn(row, colMap) || shelterId) : shelterId;
     const subStatusIdx = subStatusColIdx(colMap);
     if(subStatusIdx!==-1 && isFelineSpectrumAssessment(row[subStatusIdx])){
@@ -3508,7 +3510,7 @@ function bindExamForm(a){
     a.location = locationEl.value.trim(); DashSync.rekey(a, 'processing');
     // cat rooms, adoption and isolation are cats; pound is dogs
     const sp = speciesFromLocation(a.location);
-    if(sp && a.species !== sp){ a.species = sp; const spEl = document.getElementById('fld_species'); if(spEl) spEl.value = sp; }
+    if(sp && a.species !== sp && a.species !== 'exotic'){ a.species = sp; const spEl = document.getElementById('fld_species'); if(spEl) spEl.value = sp; }
     refreshNote(a); saveShift();
   });
   const dupBtn = document.getElementById('duplicateBtn');
