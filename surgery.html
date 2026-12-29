@@ -325,6 +325,7 @@ body.ldh-locked > *:not(#ldh-gate){display:none}
     <p id="aaShareHelp" style="font-size:12px;color:var(--ink-soft);margin:6px 0 0;line-height:1.5">While this is on, each animal you register is sent to the Admission AA to enter in ShelterMate. Finish the notes <b>before</b> you register. Off = nothing is sent. When the Admission AA has entered it, the animal shows <b>Entered in ShelterMate</b> here by itself; anything they have not entered still needs you to tick it off.</p>
     <p id="aaShareSummary" style="font-size:13px;margin:8px 0 0"></p>
     <div id="aaShareList"></div>
+    <div id="nursePendingList"></div>
     <div class="row-actions hidden" id="aaResendRow"><button class="btn small" id="aaResendAll">Resend all</button></div>
     <div class="row-actions" style="margin-top:8px"><button class="btn small secondary" id="aaCheckBtn">Check what the AA has entered</button></div>
   </div>
@@ -657,7 +658,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-29.1';
+const APP_VERSION = '2026-12-29.3';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -3479,6 +3480,7 @@ async function aaCheckEntered(manual){
   return true;
 }
 document.getElementById('aaMainBox').addEventListener('click', (e)=>{ if(e.target.closest('#aaMakeMain')) offerMain(); });
+MedChart.initNursePending('surgery');
 document.getElementById('aaShareToggle').addEventListener('change', (e)=>{
   AAShare.setOn(AA_TOOL, e.target.checked);
   // on a shared shift the automatic rules decide, so switching on never makes a second card for one the AA has entered

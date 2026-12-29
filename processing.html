@@ -243,6 +243,7 @@ body.ldh-locked > *:not(#ldh-gate){display:none}
     <p style="font-size:12px;color:var(--ink-soft);margin:6px 0 0;line-height:1.5">While this is on, each animal you register is sent to the Admission AA as a task to enter in ShelterMate. Finish the notes <b>before</b> you register. Off = nothing is sent.</p>
     <p id="aaShareSummary" style="font-size:13px;margin:8px 0 0"></p>
     <div id="aaShareList"></div>
+    <div id="nursePendingList"></div>
     <div class="row-actions hidden" id="aaResendRow"><button class="btn small" id="aaResendAll">Resend all</button></div>
     <div class="row-actions" style="margin-top:8px"><button class="btn small secondary" id="aaCheckBtn">Check what the AA has entered</button> <button class="btn small" id="aaEndCheckBtn">End-of-shift check</button></div>
   </div>
@@ -506,7 +507,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-29.1';
+const APP_VERSION = '2026-12-29.3';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -838,6 +839,7 @@ function aaGuard(action){
   if(!s.unsent) return true;
   return confirm(`${s.unsent} item(s) (notes or medication charts) have NOT been sent to the Admission AA. ${action} anyway?\n\nCancel to go back and press Resend.`);
 }
+MedChart.initNursePending('processing');
 document.getElementById('aaShareToggle').addEventListener('change', (e)=>{
   AAShare.setOn(AA_TOOL, e.target.checked);
   if(e.target.checked) aaSendPending();
@@ -910,7 +912,7 @@ function aaEndCheckRows(){
   });
   return rows;
 }
-function aaEndCheckHtml(){ return aaEndCheckHtmlBase() + CourtTools.ezyHtml(state.animals, esc); }
+function aaEndCheckHtml(){ return aaEndCheckHtmlBase() + MedChart.nursePendingEndHtml('processing') + CourtTools.ezyHtml(state.animals, esc); }
 function aaEndCheckHtmlBase(){
   if(!AAShare.isOn(AA_TOOL)) return '<p>Sharing is off, so nothing is being sent to the Admission AA from this phone. Turn it on in the Share card if you want this shift\'s notes to go across.</p>' +
     (() => { const n = state.animals.filter(a=>!a.registered && !a.doneElsewhere); return n.length ? `<p style="margin-top:8px"><b>${n.length}</b> animal(s) are not registered yet: ${n.map(a=>esc(a.animalId||'(no ID)')).join(', ')}.</p>` : ''; })();
@@ -2756,7 +2758,7 @@ function bindChartDraft(a, body){
   if(sendOnlyBtn) sendOnlyBtn.addEventListener('click', ()=>{
     if(!draft.some(m=>m.nurseSend===true)) return;
     if(!String(a.animalId||'').trim()){ alert('This animal has no ID, so the label cannot be sent to the nurse. Add the ID first.'); return; }
-    const tmp = { id: MedChart.uid(), createdAt: new Date().toISOString(), animalId: a.animalId, location: a.location, vetInCharge: vetOf(a) || '',
+    const tmp = { id: MedChart.uid(), sourceTool: 'processing', createdAt: new Date().toISOString(), animalId: a.animalId, location: a.location, vetInCharge: vetOf(a) || '',
       startOption: draft.some(m=>m.startOption==='today') ? 'today' : 'tomorrow', meds: draft.map(m=>Object.assign({startOption:'tomorrow'}, m)) };
     sendOnlyBtn.disabled = true;
     MedChart.sendLabelsToNurse(tmp).then(ok=>{
