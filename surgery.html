@@ -658,7 +658,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-29.3';
+const APP_VERSION = '2026-12-29.4';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -2744,6 +2744,21 @@ function matchSurgType(text){
   if(/castrat|neuter/.test(t)) return 'castrate';
   return '';
 }
+// "Spey + Dental": the desexing stays the main procedure and the dental is the second one.
+function matchBookedProcedures(text){
+  const t = String(text||'');
+  const other = /dental/i.test(t) ? matchSurgType(t.replace(/dental/ig,' ')) : '';
+  return other ? {type:other, type2:'dental'} : {type:matchSurgType(t), type2:''};
+}
+// Adds the second procedure's own template under the surgical notes, once.
+function addSecondTemplate(a){
+  const marker = '=== ALSO PERFORMED: '+surgTypeLabel(a.surgType2, a.species).toUpperCase()+' ===';
+  if((a.surgNotes||'').includes(marker)) return false;
+  const secondText = buildTemplate(Object.assign({}, a, {surgType:a.surgType2}));
+  const existing = (a.surgNotes||'').replace(/\s+$/,'');
+  a.surgNotes = (existing ? existing + '\n\n' : '') + marker + '\n' + secondText;
+  return true;
+}
 function matchSpecies(text){
   const t = (text||'').toLowerCase();
   if(/rabbit|bunny|lagomorph/.test(t)) return 'rabbit';
@@ -2992,7 +3007,8 @@ function renderParsedBookingTable(rows){
       const a = normalizeAnimal({animalId:r.animalId, species:r.species, location:r.location, age:ageP.age, ageUnit:ageP.ageUnit, weight:r.weight||'', sex:matchSex(r.sex||'') || r.sex || ''});
       const parsedTasks = parseTasks(r.tasks);
       applyParsedNeeds(a, parsedTasks.needs, parsedTasks.extras);
-      const matchedType = matchSurgType(r.surgType);
+      const booked = matchBookedProcedures(r.surgType), matchedType = booked.type;
+      if(!isRabbit(a) && !isNewExo(a)) a.surgType2 = booked.type2;
       if(matchedType) a.surgType = matchedType; else if(r.surgType){ a.surgType = 'other'; a.bookedProc = r.surgType; }   // dental / ear flush etc. — don't default to a spey template
       if(a.species==='dog') a.surgType = dogSurgTypeFor(a.surgType);
       if(isRabbit(a)){
@@ -3014,6 +3030,7 @@ function renderParsedBookingTable(rows){
       if(r.notes) infoParts.push(`Notes: ${r.notes}`);
       a.assistComments = infoParts.join('\n');
       a.surgNotes = buildTemplate(a);
+      if(a.surgType2) addSecondTemplate(a);
       state.animals.push(a);
     });
     syncListToDashboard(rows, 'surgery');
@@ -3536,7 +3553,8 @@ function bindListButtons(){
     const target = state.animals.find(a=>a.id===b.dataset.nextup);
     if(!target) return;
     const wasNext = !!target.nextUp;
-    state.animals.forEach(a=> a.nextUp = false);   // only one "next" at a time
+    // one "next" per kind, so two vets can have a spey and a castrate marked at the same time
+    state.animals.forEach(a=>{ if(surgKindOf(a)===surgKindOf(target)) a.nextUp = false; });
     if(!wasNext) target.nextUp = true;
     saveShift(); renderShiftList();
   }));
@@ -4931,12 +4949,7 @@ function bindExamForm(a){
   const addTemplate2Btn = document.getElementById('addTemplate2Btn');
   if(addTemplate2Btn) addTemplate2Btn.addEventListener('click', ()=>{
     if(!a.surgType2) return;
-    const label = surgTypeLabel(a.surgType2, a.species);
-    const marker = '=== ALSO PERFORMED: '+label.toUpperCase()+' ===';
-    if((a.surgNotes||'').includes(marker)){ alert('That template has already been added below — edit it directly there if you need to change it.'); return; }
-    const secondText = buildTemplate(Object.assign({}, a, {surgType:a.surgType2}));
-    const existing = (a.surgNotes||'').replace(/\s+$/,'');
-    a.surgNotes = (existing ? existing + '\n\n' : '') + marker + '\n' + secondText;
+    if(!addSecondTemplate(a)){ alert('That template has already been added below — edit it directly there if you need to change it.'); return; }
     saveShift(); openExam(a.id);
   });
   bindChange('fld_surgStart','surgStart');
