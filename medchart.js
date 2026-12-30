@@ -27,6 +27,7 @@
     { key: 'meloxicam', label: 'Meloxicam', aliases: ['meloxicam', 'metacam'], route: 'PO', warning: 'MUST BE GIVEN WITH FOOD. STOP if vomiting, diarrhoea, or not eating.' },
     { key: 'panacur', label: 'Panacur (Fenbendazole)', aliases: ['panacur', 'fenbendazole'], route: 'PO' },
     { key: 'drontal', label: 'Drontal', aliases: ['drontal'], route: 'PO' },
+    { key: 'baycox', label: 'Baycox (Toltrazuril)', aliases: ['baycox', 'toltrazuril'], route: 'PO' },
     { key: 'paracetamol', label: 'Paracetamol (DOGS ONLY)', aliases: ['paracetamol', 'panadol'], route: 'PO', warning: 'FATAL TO CATS — dogs only' },
     { key: 'chlorsig', label: 'Chlorsig', aliases: ['chlorsig', 'chloramphenicol'], route: 'Ophthalmic (eye)' },
     { key: 'famvir', label: 'Famvir', aliases: ['famvir', 'famciclovir'], route: 'PO' },
