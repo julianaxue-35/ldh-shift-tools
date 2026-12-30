@@ -729,7 +729,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-29.7';
+const APP_VERSION = '2026-12-30.1';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -944,12 +944,14 @@ function loadShift(){
 }
 // Browser storage is shared by every tool on this site and can fill up. A failed save used to throw and say nothing, so the
 // vet carried on believing their work was safe. Drop the old backups first to make room; if it is still full, say so (once).
-let shiftFullWarned = false;
+let shiftFullWarned = false, shiftSaveFailed = false;
 function persistShift(){
   const json = JSON.stringify(state.animals);
+  shiftSaveFailed = false;
   try{ localStorage.setItem(LS_SHIFT, json); return true; }
   catch(e){
     try{ localStorage.removeItem(LS_BACKUP); localStorage.setItem(LS_SHIFT, json); return true; }catch(e2){}
+    shiftSaveFailed = true;
     if(!shiftFullWarned){
       shiftFullWarned = true;
       alert('Your browser storage is FULL, so your latest changes could NOT be saved on this device. Export or send your list now (Save to file / Send to Admission AA), then clear old lists in the other tools or use another browser.');
@@ -2304,30 +2306,32 @@ renderShiftList();
   history.replaceState(null, '', location.pathname);
 })();
 
-/* If this tool is open in more than one browser tab (easy to do by accident —
-   e.g. a tab left open from earlier), each tab only knows about the shift
-   list as it was when THAT tab loaded. Editing in one tab used to leave every
-   other tab silently stale — including the currently-open exam, if any —
-   which is what "can't open another patient, with no explanation" usually
-   turns out to be. Pick up changes from other tabs live, and warn instead of
-   silently failing if the animal open right now got removed elsewhere. */
-window.addEventListener('storage', (e)=>{
-  if(e.key !== LS_SHIFT) return;
-  // The animal being typed into keeps its in-memory copy (it is the newest, and the open form is wired to that very object);
-  // swapping in the other tab's older copy used to leave the form editing something that was never saved again.
+/* The list is shared by every tab of this tool (a dashboard pick-up opens a new one), so each tab must take the others'
+   changes. Only words still being typed here (a save pending) outrank the stored copy. An older tab used to hold on to
+   the last animal it had opened, even after Back, and write that old copy over newer notes (2026-12-30). */
+function syncFromStorage(){
+  if(shiftSaveFailed || localStorage.getItem(LS_SHIFT)==null) return;   // what is on screen may be the only copy
   const live = state.openId ? state.animals.find(a=>a.id===state.openId) : null;
+  const before = live ? JSON.stringify(live) : '';
   state.animals = loadShift();
-  if(live){ const i = state.animals.findIndex(a=>a.id===live.id); if(i >= 0) { state.animals[i] = live; saveShiftSoon(); } }
-  if(state.openId){
-    const stillExists = state.animals.find(a=>a.id===state.openId);
-    if(!stillExists){
-      alert('This animal was removed (or the list changed) in another open tab of this tool. Returning to the list — please re-open it if it\'s still there.');
+  if(live){
+    const i = state.animals.findIndex(a=>a.id===live.id);
+    const showing = !document.getElementById('examModal').classList.contains('hidden');
+    if(i >= 0){
+      if(saveSoonTimer || JSON.stringify(state.animals[i]) === before) state.animals[i] = live;   // the open form stays wired to this object
+      else if(showing) openExam(live.id);                                                          // changed elsewhere: redraw with the newer notes
+    } else {
+      if(showing) alert('This animal was removed (or the list changed) in another open tab of this tool. Returning to the list — please re-open it if it\'s still there.');
       document.getElementById('examModal').classList.add('hidden');
       state.openId = null;
     }
   }
   renderShiftList();
-});
+}
+window.addEventListener('storage', (e)=>{ if(e.key === LS_SHIFT) syncFromStorage(); });
+// a tab the device put to sleep can miss the change events, so look again whenever it comes back
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'visible') syncFromStorage(); });
+window.addEventListener('pageshow', (e)=>{ if(e.persisted) syncFromStorage(); });
 
 /* ---------- medication chart draft preview ---------- */
 function chartDraftHtml(a, draft, planText){
