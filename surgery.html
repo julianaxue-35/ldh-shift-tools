@@ -382,6 +382,7 @@ body.ldh-locked > *:not(#ldh-gate){display:none}
     <h2>Automatic backups</h2>
     <p style="font-size:12.5px;color:var(--ink-soft);margin-bottom:8px">Kept automatically in this browser roughly every 3 minutes, plus right before Clear list — restorable below if the list ever looks wrong or goes missing. This can't survive this device's browser storage being wiped entirely, so still export a copy above regularly for that.</p>
     <div id="backupList"></div>
+    <div id="keepBox"></div>
   </div>
 </div>
 
@@ -645,6 +646,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 </script>
 <script src="vendor/jszip.min.js"></script>
 <script src="sync-code.js"></script>
+<script src="keep.js"></script>
 <script src="aa-share.js"></script>
 <script src="behaviour-send.js"></script>
 <script src="medchart.js"></script>
@@ -658,7 +660,7 @@ const chartDraftPlans = {}; // animalId -> editable Vet Plan text for the chart 
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-29.4';
+const APP_VERSION = '2026-12-30.1';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -1172,7 +1174,7 @@ function persistShift(){
   const json = JSON.stringify(state.animals);
   try{ localStorage.setItem(LS_SHIFT, json); return true; }
   catch(e){
-    try{ localStorage.removeItem(LS_BACKUP); localStorage.setItem(LS_SHIFT, json); return true; }catch(e2){}
+    try{ localStorage.removeItem(LS_BACKUP); Keep.free(LS_SHIFT); localStorage.setItem(LS_SHIFT, json); return true; }catch(e2){}
     if(!shiftFullWarned){
       shiftFullWarned = true;
       alert('Your browser storage is FULL, so your latest changes could NOT be saved on this device. Export or send your list now (Save to file / Send to Admission AA), then clear old lists in the other tools or use another browser.');
@@ -1195,6 +1197,7 @@ function saveShift(){
     localStorage.removeItem(LS_SHIFT_DATE);
   }
   maybeBackupShift(false);
+  Keep.record(LS_SHIFT, state.animals, a => a.noteEdited != null ? a.noteEdited : assembleNote(a));
   if(shareReady){ shareNoteRemovals(); shareSchedulePush(); }
 }
 /* Typing is saved AS YOU TYPE (2026-10-27). A field used to save only when it lost focus, so anything that interrupted the
@@ -3566,6 +3569,7 @@ function showTab(name){
   document.getElementById('tabExam').classList.toggle('hidden', name!=='exam');
   document.getElementById('tabExport').classList.toggle('hidden', name!=='export');
   document.getElementById('tabFaq').classList.toggle('hidden', name!=='faq');
+  if(name==='export') renderBackupList();   // always show what has been saved up to now
 }
 function goToExamTab(){
   const last = state.openId ? state.animals.find(a=>a.id===state.openId) : null;
@@ -3630,6 +3634,8 @@ function renderShiftList(){
 function renderBackupList(){
   const wrap = document.getElementById('backupList');
   if(!wrap) return;
+  Keep.render({base:LS_SHIFT, el:document.getElementById('keepBox'), esc, current:()=>state.animals,
+    restore:list=>{ maybeBackupShift(true); state.animals = list.map(normalizeAnimal); saveShift(); renderShiftList(); }});
   const backups = listBackups();
   if(!backups.length){
     wrap.innerHTML = '<p style="font-size:12.5px;color:var(--ink-soft)">No backups yet — one is taken automatically as you work.</p>';
