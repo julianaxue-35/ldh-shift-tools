@@ -509,7 +509,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 // below (bottom of this script) tells a stale cached/open copy apart from
 // the version actually live on GitHub Pages. Format is free-form, just
 // needs to change each time.
-const APP_VERSION = '2026-12-30.4';
+const APP_VERSION = '2026-12-30.5';
 /* Dashboard completion sync (spec amendment, 2026-09-18) — fire-and-forget
    push of exactly {title, location, shift} to the LDH Shift Ops dashboard
    whenever an animal is registered here, so the live board reflects it
@@ -622,6 +622,106 @@ function kittenPathway(a){
   if(surrender || band==='under8') return foster();
   if(!k.litter) return need(['single or pair']);
   return k.litter==='single' ? out('Awaiting sort', STRAY_SUBSTATUS) : foster();
+}
+/* 2026-12-30 (her rule): kittens 4 to 8 weeks old (about 0.4 to 1 kg) are blanket treated instead of the worming tablet or syrup. Ticking
+   + Worm on the kitten intake puts both into the medication plan: fenbendazole 0.5 mL/kg and Baycox 50 mg/mL at 30 mg/kg (0.6 mL/kg), each orally once
+   daily for 3 days. Only acts when the tick, weight or age changes, so a line she edits or deletes stays that way. */
+const BLANKET_DRUGS = [
+  { key:'fen', has:/fenben|panacur/i, name:'Fenbendazole 50mg/kg PO SID x 3 days', line: ml => `Fenbendazole 100mg/ml: give ${ml}ml orally once daily for 3 days`, mlPerKg:0.5 },
+  { key:'bay', has:/baycox|toltrazuril/i, name:'baycox 30mg/kg PO SID x 3 days', line: ml => `Baycox 50mg/ml: give ${ml}ml orally once daily for 3 days`, mlPerKg:0.6 }
+];
+const BLANKET_MAX_GRAMS = 1000;
+const blanketAgeGroup = a => { const g = gramsIn(a.weight)[0], w = ageInWeeks(a.kc.age); return a.checklist==='kitten' && usesIntakeForm(a) && g>0 && g<=BLANKET_MAX_GRAMS && (w===null || (w>=4 && w<=8)); };
+const bareMedLine = s => s.replace(/\s*\([^()]*mg\/kg\)/g,'').replace(/\s*\(recheck [^)]*\)/gi,'').trim();
+/* Her manual option (same day): any cat listed as 4 weeks to under 4 months, e.g. 750 g or over. An age from the import with no unit
+   means years, so it is only read when it says days, weeks or months. */
+function listedKittenWeeks(a){
+  const own = ageInWeeks(a.kc && a.kc.age), t = String(a.approxAge||''), listed = /day|week|wk|month|mo\b|\d\s*[dwm]\b/i.test(t) ? ageInWeeks(t) : null;
+  return usesIntakeForm(a) ? (own!==null ? own : listed) : (listed!==null ? listed : own);
+}
+const blanketByWorm = a => blanketAgeGroup(a) && ageInWeeks(a.kc.age)!==null;
+const blanketManualOk = a => { if(a.species!=='cat' || a.checklist==='queen' || blanketByWorm(a)) return false; const w = listedKittenWeeks(a); return w!==null && w>=NEO_TREAT_WEEKS && w<4*52/12; };
+const BLANKET_OPTIONS = [['fen','+ Fenbendazole only (3 days)'], ['both','+ Fenbendazole &amp; Baycox (3 days)']];
+const manualChoice = v => v===true ? 'both' : (v||'');
+function blanketButtonHtml(a){
+  if(!blanketManualOk(a)) return '';
+  const on = manualChoice(a.kc.blanketManual), noWeight = !gramsIn(a.weight)[0];
+  return `<div class="opts" style="margin-top:8px">${BLANKET_OPTIONS.map(([v,l])=>`<button type="button" class="opt-btn ${on===v?'selected':''}" data-blanket="${v}">${l}</button>`).join('')}</div>` +
+    (on && noWeight ? '<p style="font-size:12px;margin-top:4px">Enter the weight to work out the doses.</p>' : '');
+}
+/* What she wants written under treatments, from the 3-day lines that are really in the plan (her wording). */
+function blanketSentence(lines){
+  const got = BLANKET_DRUGS.filter(d=>lines.some(x=>d.has.test(x) && /(for|x) ?3 days/i.test(x)));
+  if(!got.length) return '';
+  const names = got.map(d=>d.name).join(' and ');
+  return `${names[0].toUpperCase()+names.slice(1)} ${got.length>1?'were':'was'} dispensed and commenced from the intake date, worming required in another 2 weeks.`;
+}
+function withBlanket(text, lines){
+  const s = blanketSentence(lines); if(!s) return text;
+  const rest = String(text||'').split(',').map(x=>x.trim()).filter(x=>x && !/^(wormer|worming|no treatment given)$/i.test(x)).map(x=>x.replace(/\s+and wormer$/i,''));
+  return rest.length ? rest.join(', ')+'. '+s : s;
+}
+const treatmentsText = a => (a.kc && a.kc.blanketSig) ? withBlanket(a.treatments, String(a.medPlan||'').split('\n')) : a.treatments;
+function syncKittenBlanket(a){
+  const k = a.kc; if(!k) return;
+  const choice = (blanketByWorm(a) && treatmentHasItem(a,'Wormer')) ? 'both' : (blanketManualOk(a) ? manualChoice(k.blanketManual) : '');
+  const g = gramsIn(a.weight)[0], sig = choice && g ? choice+':'+g : '';
+  if(sig === (k.blanketSig||'')) return;
+  const ours = k.blanketLines || [];
+  let lines = String(a.medPlan||'').split('\n').filter(x=>x.trim() && !ours.includes(bareMedLine(x)));
+  const added = [];
+  if(sig) BLANKET_DRUGS.filter(d=>choice==='both' || d.key===choice).forEach(d=>{
+    if(lines.some(x=>d.has.test(x))) return;
+    const line = d.line(Number((g/1000*d.mlPerKg).toFixed(3)));
+    added.push(line); lines.push(MedChart.annotateMgPerKg(line, a.weight, a.species));
+  });
+  k.blanketSig = sig; k.blanketLines = added;
+  a.medPlan = lines.join('\n');
+}
+/* Litters: from 4 to 8 weeks every kitten gets both by its own weight once + Worming is chosen; over 8 weeks (under 4 months) she picks
+   fenbendazole alone or both. Never under 4 weeks, never one booked for euthanasia. */
+const litterBlanketDue = a => { const w = litterWeeks(a); return a.checklist==='queen' && w!==null && w>=NEO_TREAT_WEEKS && w<4*52/12; };
+const litterBlanketOlder = a => litterBlanketDue(a) && litterWeeks(a)>8;
+const litterChoice = a => !litterBlanketDue(a) ? '' : (litterBlanketOlder(a) ? (a.kc.litterBlanket||'') : (/worming/i.test(litterTreatments(a)) ? 'both' : ''));
+const litterBlanketOn = a => !!litterChoice(a);
+function neoBlanketLines(a, n){
+  const g = gramsIn(n.weight)[0];
+  if(!litterBlanketOn(a) || neoForEuth(n) || !g) return [];
+  return BLANKET_DRUGS.filter(d=>litterChoice(a)==='both' || d.key===litterChoice(a)).map(d=>MedChart.annotateMgPerKg(d.line(Number((g/1000*d.mlPerKg).toFixed(3))), n.weight, 'cat'));
+}
+const neoChartKey = (a, i) => a.id+'#neo'+i;
+/* One chart per kitten under its own shelter number; alsoSend also sends both labels to the Welfare nurse. */
+function saveKittenCharts(a, alsoSend){
+  const ready = [], skipped = [];
+  neosOf(a).forEach((n,i)=>{
+    const lines = neoBlanketLines(a, n), id = String(n.id||'').trim();
+    if(neoForEuth(n)) return;
+    if(!id || !lines.length) skipped.push('Neo '+(i+1)+' (no '+(!id ? 'shelter number' : 'weight')+')');
+    else ready.push({ n, i, id, lines });
+  });
+  if(skipped.length && !confirm('No chart for: '+skipped.join(', ')+'. Save the others?')) return;
+  if(!ready.length) return;
+  const had = ready.filter(r=>MedChart.findChartBySourceAnimal(neoChartKey(a, r.i)));
+  if(had.length && !confirm('Charts already exist for '+had.map(r=>r.id).join(', ')+'. Replace them?')) return;
+  const charts = ready.map(r=>{
+    const old = MedChart.findChartBySourceAnimal(neoChartKey(a, r.i));
+    const chart = {
+      id: old ? old.id : MedChart.uid(), sourceAnimalId: neoChartKey(a, r.i), sourceTool: 'processing', createdAt: new Date().toISOString(),
+      animalId: r.id, species: 'cat', weight: r.n.weight, location: a.location, microchip: '',
+      vetInCharge: vetOf(a) || '', problemList: 'Blanket treatment (litter)', startOption: 'today',
+      meds: MedChart.parseMedPlan(r.lines.join('\n'), 'cat').map(m=>Object.assign(m, { startOption:'today', nurseSend: !!alsoSend }))
+    };
+    if(old) MedChart.deleteChart(old.id);
+    MedChart.addChart(chart);
+    return chart;
+  });
+  alert(charts.length+' kitten chart(s) saved.');
+  openExam(a.id);
+  if(alsoSend) Promise.all(charts.map(c=>MedChart.sendLabelsToNurse(c))).then(ok=>{
+    MedChart.refreshNursePanels();
+    const bad = charts.filter((c,i)=>!ok[i]).map(c=>c.animalId);
+    alert(bad.length ? 'Labels NOT sent for '+bad.join(', ')+'. Press Send to nurse under each chart to try again.' : 'Labels for '+charts.length+' kitten(s) sent to the nurse.');
+  });
 }
 /* Age as typed: a plain number is weeks; days, months and years are understood too. */
 function ageInWeeks(text){
@@ -3181,6 +3281,7 @@ function examFormHtml(a){
   h += `<div class="pe-field"><div class="lbl">Plan</div>
     <p style="font-size:11px;color:var(--ink-soft);margin-bottom:6px">Medication plan, and anything else for this pathway not covered by the options above.</p>
     <textarea class="plain" id="fld_medplan" style="width:100%;min-height:50px" placeholder="e.g. Continue gabapentin 100mg PO BID">${esc(a.medPlan||'')}</textarea>
+    ${a.notExamined ? '' : blanketButtonHtml(a)}
     <button type="button" class="btn small secondary" data-regchart="${esc(a.id)}" style="margin-top:8px">+ Register medication chart</button><div data-chartstatus="${esc(a.id)}" style="font-size:12.5px;margin-top:6px;line-height:1.4"></div><div data-nursepanel="${esc(a.id)}"></div>
   </div>`;
   if(chartDrafts[a.id]) h += chartDraftHtml(a, chartDrafts[a.id], chartDraftPlans[a.id]);
@@ -3296,9 +3397,9 @@ function neoNotesFor(a){
       `Date: ${todayStr()}    Vet: ${vetOf(a)||'-'}    Nurse: ${nurseOf(a)||'-'}`, '',
       'KITTEN INTAKE (processed with queen and litter)', `Queen: ${mum}`, `Sex: ${v(n.sex)}`, `Colour: ${v(n.colour)}`, `Age: ${v(litterAgeText(a))}`, `Weight: ${v(n.weight)}`,
       `Health: ${v(n.health)}${n.health==='Unhealthy' && String(n.note||'').trim() ? ' ('+n.note.trim()+')' : ''}`, `Woods Lamp: ${v(a.kc.litterWood)}`,
-      `Vet treatments: ${v(litterTreatments(a))}`, '', 'PLAN:'];
+      `Vet treatments: ${v(withBlanket(litterTreatments(a), neoBlanketLines(a, n)))}`, '', 'PLAN:'];
     if(euth) L.push('Humane euthanasia.');
-    else { L.push(...plan); if(np) L.push(...np.notes); if(steps.length) L.push(`Next step in pathway: ${steps.join('; ')}`);
+    else { L.push(...plan); L.push(...neoBlanketLines(a, n)); if(np) L.push(...np.notes); if(steps.length) L.push(`Next step in pathway: ${steps.join('; ')}`);
       (np ? np.substatus : []).concat([PE_AT_SX]).forEach(x=>L.push(`Substatus: ${x}`)); }   // a neo has the intake only, never the full exam, so every neo carries it
     L.push(`Initials: ${v(vetOf(a))}`);
     return { id: String(n.id||'').trim(), title: `${String(n.id||'').trim() || 'Neo '+(i+1)+' of '+mum}`, text: L.join('\n') };
@@ -3315,6 +3416,7 @@ function neoNotesHtml(a){
 }
 function checklistFormHtml(a){
   syncKittenStep(a);
+  syncKittenBlanket(a);
   const k = a.kc, queen = a.checklist==='queen';
   const box = (title, inner) => `<div class="pe-field"><div class="lbl">${title}</div>${inner}</div>`;
   const label = t => `<label style="font-size:12px;display:block;margin-top:8px">${t}</label>`;
@@ -3373,8 +3475,9 @@ function checklistFormHtml(a){
       `<details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px;color:var(--teal-dark);font-weight:600">How to score RTP</summary>
         <p style="font-size:12px;margin:6px 0">Spend a few minutes letting the cat get used to you, with something positive (soft voice, treats or a toy). Then try to rub the cat on the cheeks with the cat scratcher or your hand. (Adapted from Ellis 2022.)</p>
         ${RTP_SCORES.map((d,i)=>`<div style="font-size:12px"><b>${i}</b> ${esc(d)}</div>`).join('')}</details>`);
-    h += box('Vet treatments given', (kg > 0 && kg < 0.4 ? warn('Under 400 g: usually no vaccine, wormer or flea treatment.') : '') + given +
-      `<input class="plain" id="fld_treatments" style="width:100%;margin-top:6px" value="${esc(a.treatments||'')}">`);
+    h += box('Vet treatments given', (kg > 0 && kg < 0.4 ? warn('Under 400 g: usually no vaccine, wormer or flea treatment.') : '') +
+      (blanketAgeGroup(a) ? `<p style="font-size:12px;margin-top:4px">4 to 8 weeks, up to 1 kg: <b>+ Worm</b> adds fenbendazole and Baycox to the medication plan.${ageInWeeks(a.kc.age)===null ? ' Enter the age under "For the pathway" first.' : ''}</p>` : '') + given +
+      `<input class="plain" id="fld_treatments" style="width:100%;margin-top:6px" value="${esc(a.treatments||'')}">` + blanketButtonHtml(a));
     h += box('Plan', pick('kc.plan', 'Plan', ['OK for juvenile foster','Medical euthanasia','Behaviour review']) +
       nextStep() + suggestion() + substatus() + ongoing() + medPlan('Medication plan (if required)'));
   } else {
@@ -3392,12 +3495,16 @@ function checklistFormHtml(a){
     h += box('Neos / kittens', label('Number of neos') + `<div class="opts">${[1,2,3,4,5,6,7,8].map(x=>`<button type="button" class="opt-btn ${neosOf(a).length===x?'selected':''}" data-neocount="${x}">${x}</button>`).join('')}</div>` +
       text('litterAge', 'Age in weeks (the same for the whole litter)', 'e.g. 3') + AGEING_GUIDE_HTML + pick('kc.litterWood', "Wood's lamp", lamp) +
       label('Vet treatments (if appropriate)') + txHint + `<div class="opts" style="margin-bottom:6px">${['Vaccine','Worming','Flea treatment', NO_TX].map(txItem).join('')}</div><input class="plain" data-kc="litterTx" style="width:100%" value="${esc(k.litterTx||'')}">` +
+      (!litterBlanketDue(a) ? '' : litterBlanketOlder(a) ? '<p style="font-size:12.5px;margin-top:6px">Over 8 weeks: your choice for the litter.</p><div class="opts">' + BLANKET_OPTIONS.map(([v,l])=>`<button type="button" class="opt-btn ${k.litterBlanket===v?'selected':''}" data-set="kc.litterBlanket" data-val="${v}">${l}</button>`).join('') + '</div>' : !litterBlanketOn(a) ? warn('4 to 8 weeks: tap <b>+ Worming</b> to give each kitten fenbendazole and Baycox.') :
+        '<p style="font-size:12.5px;margin-top:6px">Each kitten gets fenbendazole and Baycox by its own weight (shown below).</p>') +
       neosOf(a).map((n,i)=>`<div style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:10px"><b>Neo ${i+1}</b>
         <div class="two-col"><div>${neoText(n, i, 'id', 'Shelter number', 'e.g. 1176455')}</div><div>${neoText(n, i, 'colour', 'Colour', 'e.g. black')}</div></div>
         ${label('Sex')}<div class="opts">${['M','F','U'].map(v=>`<button type="button" class="opt-btn ${n.sex===v?'selected':''}" data-neoset="${i}:sex" data-val="${v}">${v}</button>`).join('')}</div>
         <div class="two-col"><div>${neoText(n, i, 'weight', 'Weight', 'e.g. 250 g')}</div><div>${label('Health')}<div class="opts">${['Healthy','Unhealthy'].map(v=>`<button type="button" class="opt-btn ${n.health===v?'selected':''}" data-neoset="${i}:health" data-val="${v}">${v}</button>`).join('')}</div></div></div>
+        ${neoBlanketLines(a, n).length ? `<div style="font-size:12px;margin-top:6px">${neoBlanketLines(a, n).map(esc).join('<br>')}</div>` : (litterBlanketOn(a) && !neoForEuth(n) ? '<p style="font-size:12px;margin-top:6px">Enter the weight to work out the doses.</p>' : '')}
+        <div data-chartstatus="${esc(neoChartKey(a,i))}" style="font-size:12.5px;margin-top:6px"></div><div data-nursepanel="${esc(neoChartKey(a,i))}"></div>
         ${n.health==='Unhealthy' ? neoText(n, i, 'note', 'What is wrong', 'free text') + label('Pathway') + `<div class="opts"><button type="button" class="opt-btn abn ${n.euth?'selected':''}" data-neoeuth="${i}">Humane euthanasia</button></div>` : ''}
-      </div>`).join(''));
+      </div>`).join('') + (litterBlanketOn(a) ? `<div class="row-actions" style="margin-top:10px"><button type="button" class="btn small secondary" data-kittencharts="">Save kitten charts</button> <button type="button" class="btn small" data-kittencharts="send">Save kitten charts &amp; send labels to nurse</button></div>` : ''));
     h += box('Plan', nextStep() + substatus() + ongoing() + medPlan('Medication plan (if required)'));
   }
   if(queen) h += neoNotesHtml(a);
@@ -3416,7 +3523,7 @@ function assembleChecklist(a, L){
       `Sex: ${v(a.sex)}`, `Age: ${v(kittenAgeText(a))}`, `Weight: ${v(a.weight)}`, '',
       'PHYSICAL', `Eyes, Ears, Nose, Mouth, Coat: ${v(k.physical)}`, `Heart: ${v(k.heart)}`, `BCS: ${v(a.bcs)}`, `Other: ${v(k.other)}`, `Woodslamp: ${v(a.uvLamp)}`, '',
       'BEHAVIOUR:', `FAS (0-5): ${v(a.fasScore)}`, `RTP (0-5): ${v(k.rtp)}`, '',
-      `VET TREATMENTS GIVEN: ${v(a.treatments)}`, '', `Medication plan (if required): ${v(a.medPlan)}`, '', `PLAN: ${v(k.plan)}`);
+      `VET TREATMENTS GIVEN: ${v(treatmentsText(a))}`, '', `Medication plan (if required): ${v(a.medPlan)}`, '', `PLAN: ${v(k.plan)}`);
     const flow = kittenPathway(a), followed = flow.step && a.nextStep===flow.step;
     if(followed && flow.note) L.push(flow.note);
     L.push(...ongoingLines);
@@ -3429,10 +3536,11 @@ function assembleChecklist(a, L){
     L.push('QUEEN AND LITTER INTAKE CHECK LIST', 'QUEEN:', `Intake Reason/hx: ${v(k.reason)}`, `IP: ${v(k.ip)}`, `M/C: ${v(a.microchip)}`, `Tattoo: ${tattoo}`, `Sex: ${v(a.sex)}`,
       'Physical Check:', `Eyes, ears, nose, mouth, BCS, coat: ${v(k.physical)}`, `Woodslamp: ${v(a.uvLamp)}`, `Weight (if possible): ${v(a.weight)}`,
       `Behaviour: ${v(a.behaviour)}`, `FAS: ${v(a.fasScore)}`, 'Vet Treatments:', `Flea: ${v(k.flea)}`, `Worm: ${v(k.worm)}`, `Vacc: ${v(k.vacc)}`, '',
-      'NEOS/KITTENS:', `Number: ${neosOf(a).length || '-'}`, `Age: ${v(litterAgeText(a))}`, `Woods Lamp: ${v(k.litterWood)}`, `Vet Treatments (if appropriate): ${v(litterTreatments(a))}`);
+      'NEOS/KITTENS:', `Number: ${neosOf(a).length || '-'}`, `Age: ${v(litterAgeText(a))}`, `Woods Lamp: ${v(k.litterWood)}`, `Vet Treatments (if appropriate): ${v(withBlanket(litterTreatments(a), neosOf(a).flatMap(n=>neoBlanketLines(a, n))))}`);
     neosOf(a).forEach((n,i)=>{
       const unwell = n.health==='Unhealthy' && String(n.note||'').trim() ? ` (${n.note.trim()})` : '';
       L.push(`${i+1}. ${v(n.id)}, ${v(n.sex)}, ${v(n.colour)}: ${v(n.health)}${unwell}. Weight: ${v(n.weight)}${neoForEuth(n) ? '. Pathway: humane euthanasia' : ''}`);
+      neoBlanketLines(a, n).forEach(x=>L.push('   '+x));
     });
     L.push('', 'PLAN:');
     L.push(...ongoingLines);
@@ -3469,6 +3577,7 @@ function bindExamForm(a){
     a.kc.neos = Array.from({length:n}, (_,i)=>neos[i]||{});
     redraw();
   }));
+  document.querySelectorAll('#examBody [data-kittencharts]').forEach(btn=>btn.addEventListener('click', ()=>saveKittenCharts(a, btn.dataset.kittencharts==='send')));
   const behBtn = document.getElementById('behReviewBtn');
   if(behBtn) behBtn.addEventListener('click', ()=>{ a.kc.behReview = !behaviourReviewOn(a); redraw(); });
   const peBtn = document.getElementById('peAtSxBtn');
@@ -3519,6 +3628,9 @@ function bindExamForm(a){
   });
   if(a.template==='28day'){ bindExamForm28(a); return; }
   const body = document.getElementById('examBody');
+  body.querySelectorAll('[data-blanket]').forEach(btn=>btn.addEventListener('click', ()=>{
+    a.kc.blanketManual = manualChoice(a.kc.blanketManual)===btn.dataset.blanket ? '' : btn.dataset.blanket; refreshNote(a); saveShift(); openExam(a.id);
+  }));
   const map = {
     rehoming:'fld_rehoming',
     pathway:'fld_pathway',
@@ -4001,6 +4113,8 @@ function bindExamForm(a){
     const planSource = (a.notExamined && !usesIntakeForm(a)) ? (a.notExaminedPlan||'') : (a.medPlan||'');
     const parsed = MedChart.parseMedPlan(planSource);
     if(!parsed.length){ alert('Type a medication instruction in the Plan box above first.'); return; }
+    const blanket = (a.kc && a.kc.blanketLines) || [];
+    parsed.forEach(m=>{ if(blanket.includes(bareMedLine(m.rawText))){ m.nurseSend = true; m.startOption = 'today'; } });
     chartDrafts[a.id] = parsed;
     if(chartDraftPlans[a.id] == null){
       chartDraftPlans[a.id] = a.notExamined ? (a.assessmentNotes||'') : computeProblemList(a).map(p=>p.title).join('; ');
@@ -4231,7 +4345,7 @@ function assembleNote(a){
   L.push(`WAIVERS REQUIRED: ${a.waiversRequired==='NO'?'No':'Yes'}`);
   L.push(`WAIVERS: ${waiverLabels.length ? waiverLabels.join(', ') : '-'}    VET CHAT: ${a.vetChat||'-'}`);
   L.push('');
-  L.push(`Treatments provided: ${a.treatments||'-'}`);
+  L.push(`Treatments provided: ${treatmentsText(a)||'-'}`);
   L.push(`Next step in pathway: ${nextStepFullText(a)}`);
   if(a.species==='dog') L.push(`Chill Required: ${a.chillRequired||'-'}`);
   L.push(`Blood work required: ${a.bloodwork||'-'}${a.bloodworkAuto?' (auto-flagged: age \u226510)':''}${a.bloodwork==='YES' ? '   Type: '+(a.bloodworkType||'-') : ''}`);
@@ -4269,6 +4383,7 @@ function syncFrozenNoteFields(a){
   if(changed) a.noteEdited = lines.join('\n');
 }
 function refreshNote(a){
+  syncKittenBlanket(a);
   // the kitten previews follow every change, like the main note (Copy always reads them fresh)
   if(a.checklist==='queen') neoNotesFor(a).forEach((n,i)=>{
     const pre = document.querySelector(`#neoNotes [data-neotext="${i}"]`); if(!pre) return;
